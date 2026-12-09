@@ -1,0 +1,20 @@
+TOK BATERIE 1.2 PRO WINDOWS 11
+
+1. Ukonči předchozí verzi přes ikonu aplikace u hodin a volbu Ukončit.
+2. Rozbal ZIP a spusť TokBaterie.exe. Instalace není potřeba. Pokud už máš aplikaci připnutou, můžeš v její původní složce nahradit EXE touto verzí.
+3. V Nastavení u položky Aktualizace (s) zvol interval od 1 do 30 sekund. Výchozí hodnota jsou 2 s.
+
+HLAVNÍ PANEL A IKONA U HODIN
+Zelená kladná hodnota znamená nabíjení, červená záporná hodnota vybíjení. V malých ikonách se hodnoty od 1 W zaokrouhlují na celé watty. Náhled hlavního panelu a nápověda u ikony zobrazují desetiny wattu. Aplikace zobrazuje vlastní ikonu v oznamovací oblasti. Ze skrytých ikon ji můžeš přesunout vedle systémové baterie.
+
+Výchozí volba Minimalizovat ponechá aplikaci po kliknutí na křížek běžet s tlačítkem na hlavním panelu. Další volby jsou Skrýt k hodinám a Ukončit. Úplné ukončení je vždy také v nabídce ikony u hodin.
+
+Číslo je na hlavním panelu dostupné po dobu běhu aplikace. Aplikace zkouší využít překryv Windows a při chybě použije číselnou ikonu okna. Dostupnost překryvu se řídí nastavením hlavního panelu. Pokud Windows v malém režimu ikon překryv skryje, přesná hodnota je dostupná v náhledu a v oznamovací oblasti.
+
+GRAF VÝKONU
+Zvol 5 minut, 15 minut, 30 minut, 1 hodinu nebo 2 hodiny. Po najetí na křivku se ukáže čas, výkon a procento nabití. Čárkovaná křivka označuje odhad, mezera chybějící údaje. Export CSV uloží odečty ze zvoleného rozsahu s časem, W, Wh, procenty a zdrojem měření. Historie se sbírá od spuštění programu a drží se v paměti až 2 hodiny.
+
+NABÍJENÍ A UPOZORNĚNÍ
+Limit nabíjení lze opsat z BIOSu nebo aplikace Dell. Hodnota 0 znamená, že limit neznáš nebo ho nepoužíváš. Vlastní hranice přidáš výběrem směru a procenta. Výchozí upozornění jsou při vybíjení na 30 % a nabití na 80 %. Volby a průměry naučených nabíjecích pásem se ukládají do profilu ve Windows.
+
+Testovací režim TokBaterie.exe --demo používá simulované hodnoty. Podrobnosti o změnách jsou v Audit_a_zmeny.md.
