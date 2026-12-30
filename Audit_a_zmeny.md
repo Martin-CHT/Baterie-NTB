@@ -1,4 +1,14 @@
-# Tok baterie 1.2
+# Tok baterie
+
+## Oprava zobrazení ve verzi 1.2.1
+
+Na snímku po přeinstalování Windows se text zvětšil, zatímco řádky přehledu měly menší výšku. Ukazatele nabití, výkonu a kapacit se proto ořezávaly.
+
+Verze 1.2.1 počítá rozložení v souřadnicích odpovídajících 96 DPI a měřítko celého okna svěřuje Windows. Nastavení je součástí manifestu EXE. Staré volání, které při spuštění zapínalo vlastní škálování, je z cesty spuštění odebrané. [Microsoft Learn – měřítko plochy ve Windows](https://learn.microsoft.com/en-us/windows/win32/hidpi/high-dpi-desktop-application-development-on-windows)
+
+Ověřena byla struktura EXE, nastavení manifestu, vstupní bod a úplnost ZIP. Vizuální zkouška ve Windows zůstává otevřená.
+
+## Audit verze 1.2
 
 Audit verze 1.1 a změny ve verzi 1.2. Kontrola zahrnovala zdrojový kód, výpočty, životní cyklus okna, práci s údaji Windows, ukládání a zobrazení grafu.
 

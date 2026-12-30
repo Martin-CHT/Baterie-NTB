@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.Runtime.InteropServices;
 using System.Security;
 using System.Threading;
 using System.Threading.Tasks;
@@ -8,8 +7,8 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Tok baterie")]
 [assembly: System.Reflection.AssemblyDescription("Monitor výkonu a kapacity baterie")]
-[assembly: System.Reflection.AssemblyVersion("1.2.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.2.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.2.1.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.2.1.0")]
 
 namespace TokBaterie
 {
@@ -29,7 +28,6 @@ namespace TokBaterie
                 return 0;
             }
 
-            SetProcessDPIAware();
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             string mode = args.Length > 0 ? args[0] : "";
@@ -90,8 +88,5 @@ namespace TokBaterie
             catch (SecurityException) { }
             return null;
         }
-
-        [DllImport("user32.dll")]
-        static extern bool SetProcessDPIAware();
     }
 }

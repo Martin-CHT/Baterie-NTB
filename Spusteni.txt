@@ -1,8 +1,11 @@
-TOK BATERIE 1.2 PRO WINDOWS 11
+TOK BATERIE 1.2.1 PRO WINDOWS 11
 
 1. Ukonči předchozí verzi přes ikonu aplikace u hodin a volbu Ukončit.
 2. Rozbal ZIP a spusť TokBaterie.exe. Instalace není potřeba. Pokud už máš aplikaci připnutou, můžeš v její původní složce nahradit EXE touto verzí.
 3. V Nastavení u položky Aktualizace (s) zvol interval od 1 do 30 sekund. Výchozí hodnota jsou 2 s.
+
+MĚŘÍTKO DISPLEJE
+Rozložení aplikace se počítá při 96 DPI. Windows potom převede celé okno na měřítko daného displeje společně s textem a ovládacími prvky.
 
 HLAVNÍ PANEL A IKONA U HODIN
 Zelená kladná hodnota znamená nabíjení, červená záporná hodnota vybíjení. V malých ikonách se hodnoty od 1 W zaokrouhlují na celé watty. Náhled hlavního panelu a nápověda u ikony zobrazují desetiny wattu. Aplikace zobrazuje vlastní ikonu v oznamovací oblasti. Ze skrytých ikon ji můžeš přesunout vedle systémové baterie.
