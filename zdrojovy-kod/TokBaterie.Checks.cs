@@ -55,20 +55,17 @@ namespace TokBaterie
                 File.WriteAllText(Path.Combine(incoming, "TokBaterie.exe.config"), "<configuration/>");
                 string zip = Path.Combine(root, "package.zip");
                 ZipFile.CreateFromDirectory(incoming, zip);
-                var info = UpdateInfo.Parse(Updater.Current + "
-" + Updater.Sha256(zip));
+                var info = UpdateInfo.Parse(Updater.Current + "\n" + Updater.Sha256(zip));
                 Assert(info.PackageName == "TokBaterie_" + Updater.Current.ToString(3) + ".zip", "fixed updater package name");
                 string stage = Path.Combine(root, "stage"); Directory.CreateDirectory(stage);
                 Updater.Extract(zip, info, stage);
                 Assert(Updater.Sha256(Path.Combine(stage, "TokBaterie.exe")) == Updater.Sha256(Application.ExecutablePath), "verified extraction");
                 bool rejected = false;
-                try { Updater.Extract(zip, UpdateInfo.Parse(Updater.Current + "
-" + new string('0', 64)), stage); }
+                try { Updater.Extract(zip, UpdateInfo.Parse(Updater.Current + "\n" + new string('0', 64)), stage); }
                 catch (InvalidDataException) { rejected = true; }
                 Assert(rejected, "reject corrupt hash");
                 rejected = false;
-                try { UpdateInfo.Parse("2.0.2.0
-https://example.com/evil.zip"); } catch (InvalidDataException) { rejected = true; }
+                try { UpdateInfo.Parse("2.0.2.0\nhttps://example.com/evil.zip"); } catch (InvalidDataException) { rejected = true; }
                 Assert(rejected, "reject arbitrary manifest URL");
                 var installed = Path.Combine(root, "installed.exe");
                 File.WriteAllText(installed, "old"); File.WriteAllText(installed + ".config", "old config");

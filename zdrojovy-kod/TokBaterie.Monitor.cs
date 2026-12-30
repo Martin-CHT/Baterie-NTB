@@ -566,7 +566,11 @@ namespace TokBaterie
                     suspended = true; sampleEpoch++; pollAgain = false;
                     MarkUnavailable("Měření pozastaveno při uspání.");
                 }
-                else if (message.Msg == 0x0218 && (message.WParam.ToInt64() == 0x000A || message.WParam.ToInt64() == 0x0012 || message.WParam.ToInt64() == 7) && !demo)
+                else if (message.Msg == 0x0218 && message.WParam.ToInt64() == 0x000A && !demo)
+                {
+                    RequestRead();
+                }
+                else if (message.Msg == 0x0218 && (message.WParam.ToInt64() == 0x0012 || message.WParam.ToInt64() == 7) && !demo)
                 {
                     suspended = false; sampleEpoch++; trend.UpdateInterval(actualSeconds); windows.Reset(); profile.ResetObservation();
                     if (history != null) history.Reset(); ResetExtraAlerts(); RequestRead();
