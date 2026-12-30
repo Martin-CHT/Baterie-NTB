@@ -11,7 +11,7 @@ namespace TokBaterie
         static readonly Guid BatterySubgroup = new Guid("E73A048D-BF27-4F12-9731-8B2076E8891F");
         static readonly Guid CriticalThreshold = new Guid("9A66D8D7-4FF7-4EF9-B5A2-5A326CA2A469");
         ReportReader reader;
-        DateTimeOffset lastPolicyRead;
+        DateTimeOffset lastPolicyRead, nextDetailedRead;
         int? criticalLevel;
 
         public Sample Read()
@@ -22,13 +22,13 @@ namespace TokBaterie
             Sample sample;
             try
             {
-                if (reader == null) reader = new ReportReader(Type.GetType(BatteryTypeName, true));
-                sample = reader.Read(now, system);
+                if (reader == null && now >= nextDetailedRead) reader = new ReportReader(Type.GetType(BatteryTypeName, true));
+                sample = reader == null ? Fallback(now, system) : reader.Read(now, system);
             }
             catch (Exception exception)
             {
                 if (!IsTelemetryUnavailable(exception)) throw;
-                reader = null;
+                reader = null; nextDetailedRead = now.AddSeconds(30);
                 sample = Fallback(now, system);
             }
             if (now - lastPolicyRead > TimeSpan.FromSeconds(15) || now < lastPolicyRead)

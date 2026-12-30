@@ -71,7 +71,7 @@ namespace TokBaterie
                 Percent = sample.Percent, Stored = sample.Stored, RefreshSeconds = refreshSeconds
             });
             while (points.Count > 0 && latest - points.Peek().At > History) points.Dequeue();
-            Invalidate();
+            if (Visible) Invalidate();
         }
 
         PowerPoint[] VisibleReadings()
@@ -292,7 +292,7 @@ namespace TokBaterie
 
         static Color Tint(double watts)
         {
-            if (watts < 0) return MonitorForm.Orange;
+            if (watts < 0) return PowerBadge.Red;
             return watts > 0 ? PowerBadge.Green : MonitorForm.Blue;
         }
 

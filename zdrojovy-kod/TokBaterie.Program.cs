@@ -7,8 +7,8 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Tok baterie")]
 [assembly: System.Reflection.AssemblyDescription("Monitor výkonu a kapacity baterie")]
-[assembly: System.Reflection.AssemblyVersion("1.2.1.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.2.1.0")]
+[assembly: System.Reflection.AssemblyVersion("2.0.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("2.0.0.0")]
 
 namespace TokBaterie
 {
@@ -72,6 +72,7 @@ namespace TokBaterie
                                 }, null, Timeout.Infinite, false);
                             };
                         }
+                        if (mode == "--minimized") form.WindowState = FormWindowState.Minimized;
                         Application.Run(form);
                     }
                     finally { if (wait != null) wait.Unregister(null); }

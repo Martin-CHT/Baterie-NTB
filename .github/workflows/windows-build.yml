@@ -1,0 +1,34 @@
+name: Windows build and tests
+on:
+  push:
+    branches: [main, v2-preview]
+    paths: ['zdrojovy-kod/**', '.github/workflows/windows-build.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile .NET Framework application
+        shell: pwsh
+        run: |
+          cmd /c zdrojovy-kod\Sestavit.cmd
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Run self-tests
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "$PWD\zdrojovy-kod\TokBaterie.exe" -ArgumentList '--self-test' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { if (Test-Path TokBaterie-test-error.txt) { Get-Content TokBaterie-test-error.txt }; exit $p.ExitCode }
+      - name: Create portable package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force package | Out-Null
+          Copy-Item zdrojovy-kod\TokBaterie.exe,zdrojovy-kod\TokBaterie.exe.config,Spusteni.txt,Audit_a_zmeny.md package
+          Compress-Archive -Path package\* -DestinationPath TokBaterie_2.0.0.zip
+          Get-FileHash TokBaterie_2.0.0.zip -Algorithm SHA256 | Format-List
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TokBaterie-2.0.0
+          path: TokBaterie_2.0.0.zip

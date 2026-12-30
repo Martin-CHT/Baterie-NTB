@@ -20,6 +20,7 @@ namespace TokBaterie
                 ThresholdAlerts();
                 Telemetry();
                 ShellAndGraph();
+                HistoryAndWindows();
                 return 0;
             }
             catch (Exception exception)
@@ -232,6 +233,30 @@ namespace TokBaterie
                 }
             }
             finally { if (File.Exists(path)) File.Delete(path); }
+        }
+
+        static void HistoryAndWindows()
+        {
+            var window = new PowerWindow();
+            window.Add(SampleAt(0, 60, -10, Flow.Discharging), 2);
+            window.Add(SampleAt(2, 60, -10, Flow.Discharging), 2);
+            window.Add(SampleAt(4, 60, -30, Flow.Discharging), 2);
+            Assert(Math.Abs(window.Average(10).Value + 15) < .001, "time-weighted average");
+            window.Add(SampleAt(100, 60, 10, Flow.Charging), 2);
+            Assert(window.Average(10) == 10, "new direction clears averages");
+            string root = Path.Combine(Path.GetTempPath(), "TokBaterie-test-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var history = new EnergyHistory(root);
+                var a = SampleAt(0, 60, -36, Flow.Discharging); a.At = DateTimeOffset.UtcNow;
+                var b = SampleAt(0, 60, -36, Flow.Discharging); b.At = a.At.AddSeconds(2);
+                history.Observe(a, 2); history.Observe(b, 2);
+                history.Flush(true);
+                var rows = history.ReadAsync(60).GetAwaiter().GetResult();
+                Assert(Math.Abs(rows.Sum(r => r.OutWh) - .02) < .00001, "measured energy integration");
+                Assert(rows.Sum(r => r.DrainSeconds) == 2, "recorded discharge time");
+            }
+            finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
         }
 
         static Sample SampleAt(int seconds, double percent, double? watts, Flow mode)

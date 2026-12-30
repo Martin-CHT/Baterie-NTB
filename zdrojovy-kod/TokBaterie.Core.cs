@@ -38,6 +38,8 @@ namespace TokBaterie
         public double? InferredWatts { get; private set; }
         public bool Settling { get; private set; }
 
+        public void SetInterval(int refreshSeconds) { seconds = refreshSeconds; }
+
         public void UpdateInterval(int refreshSeconds)
         {
             seconds = refreshSeconds;

@@ -32,7 +32,9 @@ namespace TokBaterie
             return Color.FromArgb(62, 79, 106);
         }
 
-        public static Icon NumberIcon(double? watts, int side)
+        public static Icon NumberIcon(double? watts, int side) { return NumberIcon(watts, side, Compact(watts)); }
+
+        public static Icon NumberIcon(double? watts, int side, string badgeText)
         {
             using (var bitmap = new Bitmap(side, side, PixelFormat.Format32bppArgb))
             using (var graphics = Graphics.FromImage(bitmap))
@@ -45,7 +47,7 @@ namespace TokBaterie
                 var background = new RectangleF(side * 0.04f, side * 0.11f, side * 0.92f, side * 0.78f);
                 graphics.FillRectangle(Brushes.White, background);
                 graphics.DrawRectangle(outline, background.X, background.Y, background.Width, background.Height);
-                string text = Compact(watts);
+                string text = badgeText;
                 bool signed = text.StartsWith("+", StringComparison.Ordinal) || text.StartsWith("−", StringComparison.Ordinal);
                 var textArea = new RectangleF(side * 0.05f, 0, side * 0.90f, side);
                 if (signed)
@@ -167,7 +169,9 @@ namespace TokBaterie
             DwmSetWindowAttribute(window, HasIconicBitmap, ref disabled, sizeof(int));
         }
 
-        public void Update(IntPtr window, double? current, double? level, bool fromEstimate)
+        public void Update(IntPtr window, double? current, double? level, bool fromEstimate) { Update(window, current, level, fromEstimate, PowerBadge.Compact(current)); }
+
+        public void Update(IntPtr window, double? current, double? level, bool fromEstimate, string badgeText)
         {
             string nextTitle = "Tok baterie  ·  " + (fromEstimate ? "≈ " : "") + Forecast.Watts(current);
             string nextPercent = Forecast.Percent(level);
@@ -177,12 +181,12 @@ namespace TokBaterie
             watts = current;
             percent = level;
             estimated = fromEstimate;
-            string key = PowerBadge.Compact(current);
+            string key = badgeText + ":" + PowerBadge.ColorFor(current).ToArgb();
             bool changedOverlay = key != overlayKey;
             if (changedOverlay)
             {
                 Icon old = overlay;
-                overlay = PowerBadge.NumberIcon(current, 16);
+                overlay = PowerBadge.NumberIcon(current, 16, badgeText);
                 overlayKey = key;
                 if (old != null) old.Dispose();
             }

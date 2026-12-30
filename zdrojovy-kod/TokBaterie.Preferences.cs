@@ -35,6 +35,14 @@ namespace TokBaterie
     {
         public int ChargeLimit;
         public int RefreshSeconds = 2;
+        public bool Adaptive = true, AutomaticTheme = true, DarkTheme, AlwaysOnTop;
+        public bool ExtraAlerts, AlertSound, RecordHistory = true;
+        public bool AlertHigh = true, AlertRuntime = true, AlertAC = true, AlertIdle = true, AlertACDrain = true, AlertCapacity = true, AlertDeadline = true;
+        public int HighWatts = 40, LowMinutes = 15, AlertDelay = 30;
+        public int BadgeMode, FontPercent = 100, CompactOpacity = 95;
+        public int WindowX, WindowY, WindowWidth, WindowHeight, LastTab;
+        public int DesiredHour = 18, DesiredMinute;
+        public double AlertHealthDrop = 2;
         public int GraphMinutes = 30;
         public bool CloseToTray = true;
         public bool KeepTaskbarOnClose = true;
@@ -58,6 +66,16 @@ namespace TokBaterie
 
         internal void Normalize()
         {
+            if (BadgeMode < 0 || BadgeMode > 4) BadgeMode = 0;
+            if (FontPercent < 85 || FontPercent > 125) FontPercent = 100;
+            if (CompactOpacity < 50 || CompactOpacity > 100) CompactOpacity = 95;
+            if (HighWatts < 1 || HighWatts > 500) HighWatts = 40;
+            if (LowMinutes < 1 || LowMinutes > 180) LowMinutes = 15;
+            if (AlertDelay < 5 || AlertDelay > 300) AlertDelay = 30;
+            if (DesiredHour < 0 || DesiredHour > 23) DesiredHour = 18;
+            if (DesiredMinute < 0 || DesiredMinute > 59) DesiredMinute = 0;
+            if (!(AlertHealthDrop >= 0.1 && AlertHealthDrop <= 50)) AlertHealthDrop = 2;
+            if (LastTab < 0 || LastTab > 6) LastTab = 0;
             if (ChargeLimit < 0 || ChargeLimit > 100) ChargeLimit = 0;
             if (RefreshSeconds < 1 || RefreshSeconds > 30) RefreshSeconds = 2;
             if (!PowerPlot.Ranges.Contains(GraphMinutes)) GraphMinutes = 30;

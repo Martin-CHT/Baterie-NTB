@@ -30,6 +30,7 @@ namespace TokBaterie
         Icon windowBadge;
         string windowBadgeKey;
         double? shellWatts;
+        string shellBadge = "—";
         readonly PowerPlot plot = new PowerPlot();
         readonly LevelBar bar = new LevelBar();
         readonly TabControl tabs = new TabControl();
@@ -60,15 +61,19 @@ namespace TokBaterie
             plot.Minutes = preferences.GraphMinutes;
             Text = demo ? "Tok baterie – ukázka" : "Tok baterie";
             Icon = shell.MainIcon;
+            SuspendLayout();
+            AutoScaleDimensions = new SizeF(96f, 96f);
             AutoScaleMode = AutoScaleMode.Dpi;
             BackColor = Canvas;
-            ClientSize = new Size(824, 696);
-            MinimumSize = new Size(756, 662);
+            ClientSize = new Size(824, 716);
+            MinimumSize = new Size(756, 700);
             StartPosition = FormStartPosition.CenterScreen;
             Font = new Font("Segoe UI", 10f);
             BuildLayout();
             RebuildThresholds();
             RenderGraphActions();
+            ResumeLayout(true);
+            InitAdvanced();
             if (demo)
             {
                 preferences.Profile[5] = new ChargeBand { Seconds = 180, Watts = 21 };
@@ -89,7 +94,7 @@ namespace TokBaterie
             if (closing) return;
             if (polling)
             {
-                if (current != null && DateTimeOffset.UtcNow - current.At > Sampling.MaximumGap(preferences.RefreshSeconds))
+                if (current != null && DateTimeOffset.UtcNow - current.At > Sampling.MaximumGap(actualSeconds))
                 {
                     footer.Text = "Čekám na nové údaje z Windows od " + LocalClock(current.At) + ".";
                     foreach (DataGridViewRow row in targets.Rows)
@@ -110,7 +115,24 @@ namespace TokBaterie
             try
             {
                 Sample sample = await Task.Run(() => battery.Read());
-                if (!closing) UpdateSample(sample);
+                if (!closing) { fault = null; UpdateSample(sample); }
+            }
+            catch (Exception ex)
+            {
+                if (!closing)
+                {
+                    bool changed = fault != ex.Message;
+                    fault = ex.Message;
+                    footer.Text = "Měření selhalo – další pokus automaticky.";
+                    current = null; trend.UpdateInterval(actualSeconds);
+                    if (history != null) history.Reset();
+                    power.Text = level.Text = stored.Text = full.Text = design.Text = health.Text = windowsTime.Text = criticalTime.Text = perPoint.Text = Forecast.Missing;
+                    state.Text = "Údaje nejsou dostupné"; powerSource.Text = fault; bar.UpdateLevel(null, Blue);
+                    foreach (DataGridViewRow row in targets.Rows) { row.Cells[1].Value = "Údaje chybí"; row.Cells[2].Value = Forecast.Missing; }
+                    tray.Update(new Sample(), null, false); UpdateShell(null, null, false);
+                    if (changed || DateTimeOffset.UtcNow > nextErrorLog)
+                    { nextErrorLog = DateTimeOffset.UtcNow.AddMinutes(1); var details = ex.ToString(); Diagnostics.LogAsync(details); }
+                }
             }
             finally { polling = false; }
             if (pollAgain && !closing)
@@ -123,8 +145,9 @@ namespace TokBaterie
         void SetRefreshInterval(int seconds)
         {
             preferences.RefreshSeconds = seconds;
-            timer.Interval = seconds * 1000;
+            actualSeconds = seconds; timer.Interval = seconds * 1000;
             trend.UpdateInterval(seconds);
+            ConfigureCadence();
             profile.ResetObservation();
             SavePreferences();
             RenderCurrent();
@@ -144,30 +167,45 @@ namespace TokBaterie
             trend.Add(sample);
             if (!demo)
             {
-                if (profile.Observe(sample, trend.Settling, preferences.RefreshSeconds)) profileDirty = true;
+                if (profile.Observe(sample, trend.Settling, actualSeconds)) profileDirty = true;
                 if (profileDirty && sample.At - lastSave >= TimeSpan.FromMinutes(1)) SavePreferences(false);
                 List<Threshold> fired = alerts.Observe(sample, preferences.Thresholds);
-                if (fired.Count != 0) tray.Alert(fired, sample.Percent);
+                if (fired.Count != 0)
+                {
+                    tray.Alert(fired, sample.Percent);
+                    messages.Enqueue(DateTime.Now.ToString("HH:mm:ss") + "  Dosaženo: " + string.Join(", ", fired.ConvertAll(r => r.ToString())));
+                    while (messages.Count > 100) messages.Dequeue();
+                    if (preferences.AlertSound) System.Media.SystemSounds.Asterisk.Play();
+                }
             }
 
             bool estimated = IsEstimated(sample);
             double? watts = estimated ? trend.InferredWatts : sample.Watts;
-            plot.Add(sample, watts, estimated, preferences.RefreshSeconds);
-            RenderGraphActions();
-            if (tray != null) tray.Update(sample, watts, estimated);
+            plot.Add(sample, watts, estimated, actualSeconds);
             UpdateShell(watts, sample.Percent, estimated);
-            Render(sample, watts, estimated);
+            NewAdvancedSample(sample);
+            if (demo) { Render(sample, watts, estimated); RenderGraphActions(); }
         }
 
         bool IsEstimated(Sample sample)
         {
-            return !Forecast.Usable(sample.Watts) && trend.InferredWatts.HasValue;
+            return !sample.Watts.HasValue && trend.InferredWatts.HasValue;
         }
 
         void UpdateShell(double? watts, double? percent, bool estimated)
         {
             shellWatts = watts;
-            shell.Update(IsHandleCreated ? Handle : IntPtr.Zero, watts, percent, estimated);
+            int mode = preferences.BadgeMode == 4 ? (int)((long)(DateTimeOffset.UtcNow.UtcDateTime - new DateTime(1970, 1, 1)).TotalSeconds / 5 % 4) : preferences.BadgeMode;
+            shellBadge = PowerBadge.Compact(watts);
+            if (mode == 1) shellBadge = PowerBadge.Compact(trend.AverageWatts);
+            else if (mode == 2) shellBadge = percent.HasValue ? Math.Round(percent.Value).ToString("0") + "%" : "—";
+            else if (mode == 3 && current != null)
+            {
+                var runtime = Forecast.ToDischargeTarget(current, trend.AverageWatts, current.CriticalLevel ?? 0);
+                shellBadge = runtime.HasValue ? (runtime.Value.TotalMinutes < 100 ? Math.Round(runtime.Value.TotalMinutes).ToString("0") + "m" : runtime.Value.TotalHours.ToString("0.#") + "h") : "—";
+            }
+            if (tray != null) tray.Update(current ?? new Sample { Percent = percent }, watts, estimated, shellBadge);
+            shell.Update(IsHandleCreated ? Handle : IntPtr.Zero, watts, percent, estimated, shellBadge);
             UpdateWindowIcon();
             string caption = demo ? "Ukázka  ·  " + shell.Title : shell.Title;
             if (Text != caption) Text = caption;
@@ -175,10 +213,10 @@ namespace TokBaterie
 
         void UpdateWindowIcon()
         {
-            string key = shell.OverlayAvailable ? "base" : PowerBadge.Compact(shellWatts);
+            string key = shell.OverlayAvailable ? "base" : shellBadge + ":" + PowerBadge.ColorFor(shellWatts).ToArgb();
             if (key == windowBadgeKey) return;
             Icon old = windowBadge;
-            windowBadge = shell.OverlayAvailable ? null : PowerBadge.NumberIcon(shellWatts, 32);
+            windowBadge = shell.OverlayAvailable ? null : PowerBadge.NumberIcon(shellWatts, 32, shellBadge);
             windowBadgeKey = key;
             Icon = windowBadge ?? shell.MainIcon;
             if (old != null) old.Dispose();
@@ -195,7 +233,7 @@ namespace TokBaterie
         {
             bool charging = sample.Flow == Flow.Charging;
             bool discharging = sample.Flow == Flow.Discharging;
-            Color accent = charging ? Green : discharging ? Orange : Blue;
+            Color accent = charging ? Green : discharging ? PowerBadge.Red : Blue;
             level.Text = Forecast.Percent(sample.Percent);
             bar.UpdateLevel(sample.Percent, accent);
             state.ForeColor = accent;
@@ -228,9 +266,9 @@ namespace TokBaterie
                 Threshold rule = preferences.Thresholds[i];
                 var prediction = Predict(sample, rule, preferences.ChargeLimit, trend, profile);
                 DataGridViewRow row = targets.Rows[i];
-                row.Cells[1].Value = prediction.Remaining;
-                row.Cells[2].Value = prediction.Clock;
-                row.Cells[1].Style.ForeColor = prediction.Remaining == Forecast.Missing ? Muted : Ink;
+                if (!Equals(row.Cells[1].Value, prediction.Remaining)) row.Cells[1].Value = prediction.Remaining;
+                if (!Equals(row.Cells[2].Value, prediction.Clock)) row.Cells[2].Value = prediction.Clock;
+                row.Cells[1].Style.ForeColor = ThemeColor(prediction.Remaining == Forecast.Missing ? Muted : Ink, darkApplied);
                 learned |= prediction.Learned;
                 missingBands |= prediction.MissingBands;
             }
@@ -246,7 +284,7 @@ namespace TokBaterie
             else note = preferences.ChargeLimit > 0
                 ? "Zadaný limit nabíjení  " + preferences.ChargeLimit + " %"
                 : "Při připojeném adaptéru může baterie zůstat bez toku energie.";
-            footer.Text = (demo ? "Ukázková data" : "Aktualizováno  " + LocalClock(sample.At) + "  ·  Interval " + preferences.RefreshSeconds + " s") +
+            footer.Text = (demo ? "Ukázková data" : "Aktualizováno  " + LocalClock(sample.At) + "  ·  Interval " + actualSeconds + " s") +
                 Environment.NewLine + note;
         }
 
@@ -350,7 +388,7 @@ namespace TokBaterie
                     thresholdList.Items.Add(rule, rule.Notify);
                     int index = targets.Rows.Add(rule + (rule.Percent == 0 && !rule.Charge ? " (teoreticky)" : ""),
                         Forecast.Missing, Forecast.Missing);
-                    targets.Rows[index].Cells[0].Style.ForeColor = rule.Charge ? Green : Orange;
+                    targets.Rows[index].Cells[0].Style.ForeColor = rule.Charge ? Green : PowerBadge.Red;
                 }
                 targets.ClearSelection();
             }
@@ -386,7 +424,8 @@ namespace TokBaterie
             {
                 bool selected = preferences.GraphMinutes == PowerPlot.Ranges[i];
                 Button button = rangeButtons[i];
-                button.BackColor = selected ? Color.FromArgb(224, 235, 252) : SystemColors.Control;
+                button.BackColor = selected ? Color.FromArgb(224, 235, 252) : ThemeColor(SystemColors.Control, darkApplied);
+                button.ForeColor = selected ? Ink : ThemeColor(Ink, darkApplied);
                 button.Font = selected ? graphSelectedFont : graphNormalFont;
                 button.AccessibleDescription = selected ? "Aktuálně zobrazený rozsah" : "";
             }
@@ -453,7 +492,9 @@ namespace TokBaterie
             }
             closing = true;
             timer.Stop();
-            if (profileDirty || savingFailed) SavePreferences(false);
+            if (compact != null) compact.Close();
+            if (history != null) history.Flush(true);
+            if (!skipSave) { StoreWindow(); SavePreferences(false); }
             base.OnFormClosing(e);
         }
 
@@ -501,7 +542,7 @@ namespace TokBaterie
                     if (shell.SupplyThumbnail(message.HWnd, ClientSize, true)) return;
                 }
                 else if (message.Msg == 0x0218 && (message.WParam.ToInt64() == 0x000A || message.WParam.ToInt64() == 0x0012))
-                    RequestRead();
+                    { if (history != null) history.Reset(); RequestRead(); }
             }
             base.WndProc(ref message);
         }
@@ -575,9 +616,8 @@ namespace TokBaterie
 
             public void UpdateLevel(double? value, Color color)
             {
-                percent = value;
-                accent = color;
-                Invalidate();
+                if (percent == value && accent == color) return;
+                percent = value; accent = color; Invalidate();
             }
 
             protected override void OnPaint(PaintEventArgs e)
