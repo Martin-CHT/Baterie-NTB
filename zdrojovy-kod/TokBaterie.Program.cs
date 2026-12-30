@@ -7,8 +7,8 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Tok baterie")]
 [assembly: System.Reflection.AssemblyDescription("Monitor výkonu a kapacity baterie")]
-[assembly: System.Reflection.AssemblyVersion("1.2.1.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.2.1.0")]
+[assembly: System.Reflection.AssemblyVersion("2.0.1.0")]
+[assembly: System.Reflection.AssemblyFileVersion("2.0.1.0")]
 
 namespace TokBaterie
 {
@@ -17,6 +17,7 @@ namespace TokBaterie
         [STAThread]
         static int Main(string[] args)
         {
+            if (args.Length == 5 && args[0] == "--apply-update") return Updater.Apply(args);
             if (args.Length == 1 && args[0] == "--self-test") return Checks.Run();
             if (args.Length == 2 && args[0] == "--probe")
             {
@@ -30,13 +31,14 @@ namespace TokBaterie
 
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+            if (args.Length == 1 && args[0] == "--live-test") return Checks.LiveSmoke();
             string mode = args.Length > 0 ? args[0] : "";
             bool shellDemo = mode == "--demo-thumbnail" || mode == "--demo-thumbnail-charge";
             bool demo = mode == "--demo" || mode == "--demo-graph" || mode == "--demo-settings" ||
-                mode == "--demo-charge" || mode == "--demo-limit" || shellDemo;
+                mode == "--demo-charge" || mode == "--demo-limit" || mode == "--demo-history" || mode == "--demo-health" || mode == "--demo-system" || mode == "--demo-alerts" || shellDemo;
             if (demo)
             {
-                int tab = mode == "--demo-graph" ? 1 : mode == "--demo-settings" ? 2 : 0;
+                int tab = mode == "--demo-graph" ? 1 : mode == "--demo-settings" ? 2 : mode == "--demo-history" ? 3 : mode == "--demo-health" ? 4 : mode == "--demo-system" ? 5 : mode == "--demo-alerts" ? 6 : 0;
                 int scenario = mode == "--demo-charge" || mode == "--demo-thumbnail-charge" ? 1 : mode == "--demo-limit" ? 2 : 0;
                 using (var form = new MonitorForm(true, null))
                 {
@@ -72,6 +74,7 @@ namespace TokBaterie
                                 }, null, Timeout.Infinite, false);
                             };
                         }
+                        if (mode == "--minimized") form.WindowState = FormWindowState.Minimized;
                         Application.Run(form);
                     }
                     finally { if (wait != null) wait.Unregister(null); }

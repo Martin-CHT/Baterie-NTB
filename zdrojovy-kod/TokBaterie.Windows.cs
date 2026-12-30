@@ -11,7 +11,7 @@ namespace TokBaterie
         static readonly Guid BatterySubgroup = new Guid("E73A048D-BF27-4F12-9731-8B2076E8891F");
         static readonly Guid CriticalThreshold = new Guid("9A66D8D7-4FF7-4EF9-B5A2-5A326CA2A469");
         ReportReader reader;
-        DateTimeOffset lastPolicyRead;
+        DateTimeOffset lastPolicyRead, nextDetailedRead;
         int? criticalLevel;
 
         public Sample Read()
@@ -22,13 +22,13 @@ namespace TokBaterie
             Sample sample;
             try
             {
-                if (reader == null) reader = new ReportReader(Type.GetType(BatteryTypeName, true));
-                sample = reader.Read(now, system);
+                if (reader == null && now >= nextDetailedRead) reader = new ReportReader(Type.GetType(BatteryTypeName, true));
+                sample = reader == null ? Fallback(now, system) : reader.Read(now, system);
             }
             catch (Exception exception)
             {
                 if (!IsTelemetryUnavailable(exception)) throw;
-                reader = null;
+                reader = null; nextDetailedRead = now.AddSeconds(30);
                 sample = Fallback(now, system);
             }
             if (now - lastPolicyRead > TimeSpan.FromSeconds(15) || now < lastPolicyRead)
@@ -52,13 +52,13 @@ namespace TokBaterie
             int? capacity, int? full, int? design, int? rate)
         {
             Sample sample = Fallback(now, system);
-            if (batteryStatus == "NotPresent") return sample;
+            if (batteryStatus == "NotPresent") { sample.Flow = Flow.NoBattery; sample.Percent = null; sample.WindowsRemaining = null; return sample; }
 
-            sample.Detailed = true;
             sample.Stored = Energy(capacity, true);
             sample.Full = Energy(full, false);
             sample.Design = Energy(design, false);
-            sample.Watts = rate.HasValue && rate != int.MinValue ? rate / 1000.0 : null;
+            sample.Watts = rate.HasValue && rate != int.MinValue && Math.Abs((long)rate.Value) <= 10000000 ? rate / 1000.0 : null;
+            sample.Detailed = sample.Stored.HasValue || sample.Full.HasValue || sample.Design.HasValue || sample.Watts.HasValue;
             if (sample.Stored.HasValue && sample.Full.HasValue)
                 sample.Percent = Math.Min(100.0, sample.Stored.Value * 100 / sample.Full.Value);
 
@@ -72,7 +72,7 @@ namespace TokBaterie
 
         static double? Energy(int? milliwattHours, bool allowZero)
         {
-            return milliwattHours >= (allowZero ? 0 : 1) ? milliwattHours / 1000.0 : null;
+            return milliwattHours >= (allowZero ? 0 : 1) && milliwattHours <= 10000000 ? milliwattHours / 1000.0 : null;
         }
 
         static int? ReadCriticalLevel()
@@ -97,7 +97,7 @@ namespace TokBaterie
             SystemPowerStatus status = system.Value;
             if (status.BatteryLifePercent <= 100) sample.Percent = status.BatteryLifePercent;
             if (status.AcLineStatus < 2) sample.OnAc = status.AcLineStatus == 1;
-            if (status.BatteryFlag != 255 && (status.BatteryFlag & 128) != 0) sample.Flow = Flow.NoBattery;
+            if (status.BatteryFlag != 255 && (status.BatteryFlag & 128) != 0) { sample.Flow = Flow.NoBattery; sample.Percent = null; }
             else if (status.BatteryFlag != 255 && (status.BatteryFlag & 8) != 0) sample.Flow = Flow.Charging;
             else if (sample.OnAc == false && sample.Percent.HasValue) sample.Flow = Flow.Discharging;
             else if (sample.OnAc == true && sample.Percent.HasValue) sample.Flow = Flow.Paused;

@@ -34,6 +34,10 @@ namespace TokBaterie
             tabs.TabPages.Add(Overview());
             tabs.TabPages.Add(Graph());
             tabs.TabPages.Add(Settings());
+            tabs.TabPages.Add(ArchivePage());
+            tabs.TabPages.Add(HealthPage());
+            tabs.TabPages.Add(SystemPage());
+            tabs.TabPages.Add(NotificationsPage());
             root.Controls.Add(tabs, 0, 1);
 
             footer = LabelText("Načítám údaje z Windows…", 9.5f, Muted, false);
@@ -45,15 +49,15 @@ namespace TokBaterie
         {
             var page = new TabPage("Přehled") { BackColor = Canvas, Padding = new Padding(10) };
             var overview = Grid(1, 4);
-            overview.RowStyles.Add(new RowStyle(SizeType.Absolute, 143));
-            overview.RowStyles.Add(new RowStyle(SizeType.Absolute, 77));
-            overview.RowStyles.Add(new RowStyle(SizeType.Absolute, 69));
+            overview.RowStyles.Add(new RowStyle(SizeType.Absolute, 153));
+            overview.RowStyles.Add(new RowStyle(SizeType.Absolute, 81));
+            overview.RowStyles.Add(new RowStyle(SizeType.Absolute, 73));
             overview.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             page.Controls.Add(overview);
 
             var summary = Card(2, 4);
             Columns(summary, 55, 45);
-            Rows(summary, 20, 56, 23, 16);
+            Rows(summary, 21, 56, 25, 23);
             summary.Controls.Add(LabelText("NABITÍ BATERIE", 9, Muted, true), 0, 0);
             summary.Controls.Add(LabelText("VÝKON BATERIE", 9, Muted, true), 1, 0);
             level = LabelText(Forecast.Missing, 30, Ink, true);
@@ -75,7 +79,7 @@ namespace TokBaterie
 
             var capacities = Card(4, 2);
             Columns(capacities, 25, 25, 25, 25);
-            Rows(capacities, 20, 33);
+            Rows(capacities, 23, 34);
             stored = Metric(capacities, "ENERGIE V BATERII", 0);
             full = Metric(capacities, "PŘI PLNÉM NABITÍ", 1);
             design = Metric(capacities, "KAPACITA Z VÝROBY", 2);
@@ -88,7 +92,7 @@ namespace TokBaterie
 
             var windows = Card(2, 2);
             Columns(windows, 50, 50);
-            Rows(windows, 19, 28);
+            Rows(windows, 22, 30);
             windows.Controls.Add(LabelText("VÝDRŽ DLE WINDOWS", 9, Muted, true), 0, 0);
             criticalLabel = LabelText("DO KRITICKÉ HRANICE WINDOWS", 9, Muted, true);
             windows.Controls.Add(criticalLabel, 1, 0);
@@ -149,13 +153,14 @@ namespace TokBaterie
         TabPage Graph()
         {
             var page = new TabPage("Graf výkonu") { BackColor = Canvas, Padding = new Padding(10) };
-            var content = Card(1, 5);
+            var content = Card(1, 6);
             content.Margin = Padding.Empty;
             content.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
             content.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
             content.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             content.RowStyles.Add(new RowStyle(SizeType.Absolute, 29));
             content.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
+            content.RowStyles.Add(new RowStyle(SizeType.Absolute, 96));
             var heading = Grid(2, 1);
             Columns(heading, 74, 26);
             heading.Controls.Add(LabelText("Historie výkonu baterie", 15, Ink, true), 0, 0);
@@ -190,6 +195,7 @@ namespace TokBaterie
             content.Controls.Add(legend, 0, 3);
             graphStats = LabelText("", 9.5f, Muted, false);
             content.Controls.Add(graphStats, 0, 4);
+            forecastDetails = InfoBox(); content.Controls.Add(forecastDetails, 0, 5);
             page.Controls.Add(content);
             return page;
         }
@@ -197,18 +203,23 @@ namespace TokBaterie
         TabPage Settings()
         {
             var page = new TabPage("Nastavení") { BackColor = Canvas, Padding = new Padding(10) };
-            var layout = Card(1, 9);
+            var layout = Card(1, 10);
             layout.Margin = Padding.Empty;
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 33));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 33));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 29));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 41));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
-            page.Controls.Add(layout);
+            var sections = new TabControl { Dock = DockStyle.Fill };
+            var general = new TabPage("Hranice a měření"); general.Controls.Add(layout);
+            var advanced = new TabPage("Vzhled a provoz"); advanced.Controls.Add(AdvancedSettings());
+            var updates = new TabPage("Aktualizace"); updates.Controls.Add(UpdateSettings());
+            sections.TabPages.Add(general); sections.TabPages.Add(advanced); sections.TabPages.Add(updates); page.Controls.Add(sections);
             layout.Controls.Add(LabelText("Nabíjení a upozornění", 15, Ink, true), 0, 0);
 
             var limitRow = Grid(4, 1);
@@ -259,8 +270,12 @@ namespace TokBaterie
                 };
                 closeActions.Controls.Add(choice);
             }
-            layout.Controls.Add(closeActions, 0, 3);
-            layout.Controls.Add(LabelText("Hranice  ·  zaškrtnutím zapneš upozornění", 10, Ink, true), 0, 4);
+            var cadence = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, Margin = Padding.Empty };
+            var adaptiveControl = Toggle("Automatický interval na pozadí", preferences.Adaptive, SetAdaptive);
+            cadenceInfo = SmallLabel("Skutečný interval: " + preferences.RefreshSeconds + " s");
+            cadence.Controls.Add(adaptiveControl); cadence.Controls.Add(cadenceInfo); layout.Controls.Add(cadence, 0, 3);
+            layout.Controls.Add(closeActions, 0, 4);
+            layout.Controls.Add(LabelText("Hranice  ·  zaškrtnutím zapneš upozornění", 10, Ink, true), 0, 5);
             thresholdList = new CheckedListBox
             {
                 Dock = DockStyle.Fill, Margin = Padding.Empty, IntegralHeight = false, CheckOnClick = true,
@@ -277,7 +292,7 @@ namespace TokBaterie
                 Threshold selected = thresholdList.SelectedItem as Threshold;
                 removeThreshold.Enabled = selected != null && !selected.Standard;
             };
-            layout.Controls.Add(thresholdList, 0, 5);
+            layout.Controls.Add(thresholdList, 0, 6);
 
             var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty, WrapContents = false };
             var controlMargin = new Padding(0, 5, 9, 0);
@@ -330,12 +345,12 @@ namespace TokBaterie
                 OnSettingsChanged();
             };
             buttons.Controls.Add(removeThreshold);
-            layout.Controls.Add(buttons, 0, 6);
+            layout.Controls.Add(buttons, 0, 7);
 
             settingsStatus = LabelText(file != null && file.LoadFailed ? "Nastavení se nepodařilo načíst. Používám výchozí hodnoty." : "",
                 9.5f, Muted, false);
-            layout.Controls.Add(settingsStatus, 0, 7);
-            layout.Controls.Add(LabelText("Vlastní hranice se přidá i do přehledu. Upozornění se spustí při překročení hranice.", 9.5f, Muted, false), 0, 8);
+            layout.Controls.Add(settingsStatus, 0, 8);
+            layout.Controls.Add(LabelText("Vlastní hranice se přidá i do přehledu. Upozornění se spustí při překročení hranice.", 9.5f, Muted, false), 0, 9);
             return page;
         }
 
@@ -351,7 +366,7 @@ namespace TokBaterie
         {
             return new Label
             {
-                Text = text, AutoSize = false, Dock = DockStyle.Fill, Margin = Padding.Empty,
+                Text = text, AutoEllipsis = true, AutoSize = false, Dock = DockStyle.Fill, Margin = Padding.Empty,
                 Font = new Font("Segoe UI", size, bold ? FontStyle.Bold : FontStyle.Regular),
                 ForeColor = color, TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false
             };
