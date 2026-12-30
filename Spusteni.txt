@@ -1,10 +1,9 @@
-TOK BATERIE 2.0.0 – NÁHLED PRO WINDOWS 11
+TOK BATERIE 2.0.0 PREVIEW – WINDOWS 11
 
-Nová verze se sestavuje ze zdrojového kódu. Složka zdrojovy-kod obsahuje Sestavit.cmd.
-Na Windows spusť Sestavit.cmd. Vytvoří TokBaterie.exe ve stejné složce. Potom:
 1. Ukonči starší aplikaci přes ikonu u hodin a volbu Ukončit.
-2. Spusť nový TokBaterie.exe; soubor TokBaterie.exe.config musí ležet vedle něj.
-3. Pro upgrade zkopíruj OBA tyto soubory do původní složky aplikace.
+2. Rozbal ZIP a spusť TokBaterie.exe. Soubor TokBaterie.exe.config musí ležet vedle něj.
+3. Pro upgrade zkopíruj OBA tyto soubory do původní složky aplikace; původní EXE si zálohuj.
+4. Zdrojový kód je přiložen. Sestavit.cmd ve složce zdrojovy-kod umožňuje místní sestavení.
 
 Na hlavním přehledu zůstává stav baterie, výkon, kapacity a časy hranic.
 Graf výkonu má krátkodobé průměry a další předpovědi. Historie archivuje minutové
@@ -16,8 +15,9 @@ spouštění s Windows, export/import nastavení a ruční kontrolu verze.
 Rozšířené notifikace se zapínají samostatně. Standardní prahy zůstávají.
 Dlouhodobá historie a nastavení: %LOCALAPPDATA%\TokBaterie. Bez cloudu.
 Načtení staršího XML nastavení je podporováno; exportuj zálohu před přechodem.
-Při ručním otestování: TokBaterie.exe --demo (simulovaná data), --self-test.
+Ruční test: TokBaterie.exe --demo (simulovaná data), --self-test.
 
-Náhled 2.0.0 je zdrojová revize; pokud není k dispozici úspěšný výsledek Windows
-sestavení a testů, používej nadále stabilní 1.2.1. Limit nabíjení se v aplikaci
-pouze zaznamenává; BIOS ani nastavení adaptéru aplikace nemění.
+Sestavení a automatické testy na Windows úspěšné; náhledy základních záložek
+vygenerovány. Fyzické měřítko displeje, WMI senzory konkrétního Dellu, dlouhodobý
+běh a skutečný odběr aplikace zatím neověřeny. Stabilní 1.2.1 je ve větvi main.
+Limit nabíjení se pouze zaznamenává; BIOS ani nastavení adaptéru aplikace nemění.

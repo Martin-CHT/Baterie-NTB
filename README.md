@@ -1,8 +1,10 @@
-# Tok baterie – vývojový náhled 2.0.0
+# Tok baterie – náhled 2.0.0
 
-**Stav: neověřená vývojová verze.** Stabilní portable verze 1.2.1 je v hlavní větvi.
-Tato větev obsahuje nový zdrojový kód, nikoli starý EXE vydávaný za novou verzi.
+**Windows sestavení a automatické testy prošly.** Standardní náhledy GUI byly
+vygenerovány. Měřítko na konkrétním notebooku, senzory a dlouhodobá spotřeba
+čekají na praktické ověření. Stabilní 1.2.1 zůstává ve větvi main.
 
-Windows 11: otevři `zdrojovy-kod\Sestavit.cmd`, poté spusť vyrobený EXE společně s jeho .config.
-CI při push sestavuje a testuje aplikaci, pokud má repozitář povolený Windows runner.
+Stáhni TokBaterie_2.0.0-preview.zip, rozbal a spusť EXE. Soubor .config ponech vedle něj.
 Viz [návod](Spusteni.txt) a [změny a omezení](Audit_a_zmeny.md).
+
+[Testovací sestavení a náhledy](https://github.com/Martin-CHT/Baterie-NTB/actions/runs/52660920655)
