@@ -1,24 +1,21 @@
-# Tok baterie 2.0.0 – rozsáhlý náhled
+# Tok baterie 2.0.1 – opravná revize
 
-## Změny
-- Přehled zachovává původní důležité hodnoty; graf, historie, baterie, systém a události jsou oddělené.
-- Adaptivní interval, měření na pozadí, vynechání vykreslování skrytých záložek, aktualizace buněk pouze při změně, lokální diagnostika při chybě.
-- Nativní DPI opt-in .NET Framework 4.8 (PerMonitorV2), základní souřadnice 96 DPI, vyšší řádky přehledu. Vyžaduje ověření na fyzickém displeji.
-- Časově vážené průměry, scénáře výdrže z pozorovaných výkonů, lineární odhad v zadaný čas, tempo %/h. Nabíjení zachovává původní naučený profil.
-- Minutová historie s integrací Wh pouze z naměřených sousedních vzorků bez výpadku; denní agregace po 30 dnech, čištění po 365 dnech. Lokální soubory bez databázové závislosti.
-- Přehled energie, doby měření, výdrže, kapacity, stav nabití, odhad ekvivalentních cyklů; CSV. Staré údaje nejsou zpětně dopočítávány.
-- Diagnostika WMI je na vyžádání, dostupnost se liší podle hardwaru; odečet GPU engine není příkon GPU.
-- Motiv, kompaktní okno, připnutí nad ostatní, nastavení ikony (výkon, průměr, procenta, zbývající čas, střídání), poloha okna, autostart, export/import XML, ruční kontrola verze.
-- Rozšířená upozornění na vysoký odběr, nízký čas výdrže, adaptér, stojící nabíjení, vybíjení na adaptéru a výraznou změnu kapacity.
-
-## Výsledek sestavení a ověření
-- Windows build a self-test: úspěch. GitHub Actions run 52660920655, commit d0a565ff5089cec39de2ec84e25f8263b7e7b11f.
-- Čtyři náhledy GUI byly vygenerovány: přehled pro nabíjení a vybíjení, graf, nastavení. Na standardním měřítku jsou přehled a kontrolované záložky čitelné.
-- Přiložený binární soubor pochází z tohoto sestavení. EXE a .config patří k sobě.
-
-## Omezení
-- Výkon baterie není příkon ze zásuvky. Senzory CPU/GPU, proud, teplota, napětí a cykly mohou být nedostupné; nejsou nahrazovány domněnkami.
-- Model výdrže je scénář, nikoli garantovaný interval. Kapacita hlášená firmwarem může kolísat. Ekvivalentní cykly jsou odhad z monitorované energie.
-- Minutové souhrny nejsou syrová sekundová měření; po výpadku nebo ukončení není spotřeba rekonstruována.
-- Historie, fyzické DPI, čitelnost tmavého režimu a výkon programu vyžadují praktické ověření na Windows 11; self-test není náhradou.
-- V hlavní větvi zůstává stabilní 1.2.1 do praktického ověření nové verze; nová portable verze je ve větvi v2-preview.
+- Dříve pouze ruční kontrola verze v main (kde zůstalo 1.2.1). Teď skutečná
+  automatická kontrola dostupnosti nové verze, potvrzené stažení, validace SHA-256
+  a verze, atomická výměna EXE/config a návrat při selhání výměny.
+- Auto interval v otevřeném okně respektuje nastavení i při stojícím nabíjení,
+  okamžitá reakce po obnovení okna, mini režim je živý. Nastavení zobrazuje
+  skutečnou frekvenci. Ruční interval je vždy přesný.
+- Chybný nebo dlouhý odečet nezobrazuje staré údaje jako nové, omezený opakovaný
+  pokus po timeoutu, zneplatnění vzorků po uspání a probuzení.
+- Validace sentinelů baterie, nulové kapacity, historie při chybě zápisu,
+  rozdělení integrace mezi minuty, korektní časově vážený průměr na hranici okna.
+- Historie při ukončení čeká na rozpracovaný zápis (max. 5 s).
+- Zlepšené upozornění po přerušení měření, kompaktní okno bez falešné výdrže
+  při stojícím nabíjení, bezpečnější import nastavení, přehlednější záložka aktualizací.
+- Windows CI: původní výpočtové testy, regresní testy plánu měření, test validace
+  ZIP a rollbacku při selhání konfigurace, živý časovač s řízenými údaji
+  včetně chyby, minimalizace, obnovení, uspání/probuzení, přepnutí záložek,
+  historie a nastavení; samostatné náhledy záložek.
+- Testy simulovaných senzorů nenahrazují fyzický test konkrétního Dellu.
+  SHA-256 z téhož HTTPS repozitáře chrání proti poškození souboru, není podpisem vydavatele.

@@ -28,6 +28,11 @@ namespace TokBaterie
         Label compactValue, compactInfo;
         bool darkApplied;
         int actualSeconds = 2;
+        bool foreground;
+        DateTimeOffset nextUpdateCheck = DateTimeOffset.MinValue;
+        bool checkingUpdate;
+        Version notifiedUpdate;
+        Label cadenceInfo, updateStatus;
         DateTimeOffset? excessiveSince, idleSince;
         readonly HashSet<string> extraArmed = new HashSet<string>();
         readonly Queue<string> messages = new Queue<string>();
@@ -39,7 +44,7 @@ namespace TokBaterie
 
         void InitAdvanced()
         {
-            if (!demo) history = new EnergyHistory(Path.Combine(Diagnostics.Folder, "historie"));
+            if (!demo) history = new EnergyHistory(historyRoot ?? Path.Combine(Diagnostics.Folder, "historie"));
             actualSeconds = preferences.RefreshSeconds;
             TopMost = preferences.AlwaysOnTop;
             if (preferences.WindowWidth >= MinimumSize.Width && preferences.WindowHeight >= MinimumSize.Height)
@@ -53,8 +58,8 @@ namespace TokBaterie
             if (preferences.FontPercent != 100) ApplyFontPreference(this, preferences.FontPercent / 100f);
             ApplyTheme();
             tabs.SelectedIndexChanged += delegate { RenderVisible(); ConfigureCadence(); };
-            Resize += delegate { if (IsHandleCreated && !closing) ConfigureCadence(); };
-            VisibleChanged += delegate { if (IsHandleCreated && !closing) { ConfigureCadence(); RenderVisible(); } };
+            Resize += delegate { VisibilityChangedForSampling(); };
+            VisibleChanged += delegate { VisibilityChangedForSampling(); };
         }
         void ApplyFontPreference(Control c, float factor)
         {
@@ -76,33 +81,85 @@ namespace TokBaterie
             preferences.WindowX = b.X; preferences.WindowY = b.Y;
             preferences.WindowWidth = b.Width; preferences.WindowHeight = b.Height; preferences.LastTab = tabs.SelectedIndex;
         }
+        void VisibilityChangedForSampling()
+        {
+            if (!IsHandleCreated || closing) return;
+            bool next = Visible && WindowState != FormWindowState.Minimized;
+            bool restored = next && !foreground;
+            foreground = next;
+            ConfigureCadence();
+            if (restored) { RenderVisible(); RequestRead(); }
+        }
         void ConfigureCadence()
         {
             if (demo || closing) return;
-            int seconds = preferences.RefreshSeconds;
-            if (preferences.Adaptive)
-            {
-                if (trend.Settling) seconds = 1;
-                else if (current != null && current.Flow == Flow.Paused && current.OnAc == true) seconds = 30;
-                else if (!Visible) seconds = current != null && current.Flow == Flow.Charging ? 10 : 5;
-                else if (WindowState == FormWindowState.Minimized) seconds = 5;
-                else if (current != null && current.Flow == Flow.Charging && !trend.Settling &&
-                    current.Watts.HasValue && trend.AverageWatts.HasValue && Math.Abs(current.Watts.Value - trend.AverageWatts.Value) < 1)
-                    seconds = Math.Max(2, preferences.RefreshSeconds);
-            }
+            int seconds = Sampling.Cadence(preferences.RefreshSeconds, preferences.Adaptive, Visible,
+                WindowState == FormWindowState.Minimized, compact != null, current == null ? Flow.Unknown : current.Flow,
+                current == null ? null : current.OnAc, trend.Settling);
+            if (cadenceInfo != null) cadenceInfo.Text = "Skutečný interval: " + seconds + " s";
             if (seconds == actualSeconds) return;
-            // Keep the existing forecast window across adaptive cadence changes.
             actualSeconds = seconds; timer.Interval = seconds * 1000;
             trend.SetInterval(seconds);
+        }
+        void SetAdaptive(bool value)
+        {
+            preferences.Adaptive = value;
+            ConfigureCadence(); SavePreferences(); RequestRead();
         }
         void NewAdvancedSample(Sample s)
         {
             windows.Add(s, actualSeconds);
             if (history != null && preferences.RecordHistory) history.Observe(s, actualSeconds);
             if (preferences.ExtraAlerts && !demo) ExtraAlerts(s);
+            ConfigureCadence();
             UpdateCompact();
             if (Visible && WindowState != FormWindowState.Minimized) RenderVisible();
-            ConfigureCadence();
+        }
+        async void CheckUpdate(bool interactive)
+        {
+            if (demo || closing || checkingUpdate) return;
+            checkingUpdate = true;
+            nextUpdateCheck = DateTimeOffset.UtcNow.AddHours(12);
+            if (updateStatus != null) updateStatus.Text = "Kontroluji verzi…";
+            try
+            {
+                UpdateInfo info = await Task.Run(() => Updater.Check());
+                if (closing) return;
+                if (info.Version <= Updater.Current)
+                {
+                    if (updateStatus != null) updateStatus.Text = "Aktuální verze " + Updater.Current.ToString(3);
+                    if (interactive) MessageBox.Show(this, "Používáš aktuální verzi.");
+                    return;
+                }
+                if (updateStatus != null) updateStatus.Text = "Dostupná verze " + info.Version.ToString(3);
+                if (!interactive)
+                {
+                    if (notifiedUpdate != info.Version)
+                    {
+                        notifiedUpdate = info.Version;
+                        if (tray != null) tray.Message("Aktualizace Tok baterie", "Nová verze " + info.Version.ToString(3) + ". Otevři Nastavení → Aktualizace.");
+                    }
+                    return;
+                }
+                if (MessageBox.Show(this, "Je dostupná verze " + info.Version.ToString(3) +
+                    ". Stáhnout, ověřit a nainstalovat? Aplikace se krátce restartuje.", "Aktualizace", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+                if (updateStatus != null) updateStatus.Text = "Stahuji a ověřuji balíček…";
+                string folder = await Task.Run(() => Updater.Stage(info));
+                if (closing) return;
+                Updater.LaunchHelper(folder, info);
+                ExitApp();
+            }
+            catch (Exception ex)
+            {
+                Diagnostics.LogAsync("Kontrola/instalace aktualizace: " + ex.Message);
+                nextUpdateCheck = DateTimeOffset.UtcNow.AddHours(1);
+                if (!closing)
+                {
+                    if (updateStatus != null) updateStatus.Text = "Aktualizaci nelze ověřit. Další pokus za hodinu.";
+                    if (interactive) MessageBox.Show(this, "Aktualizace se nezdařila: " + ex.Message, "Tok baterie", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+            }
+            finally { checkingUpdate = false; }
         }
         void RenderVisible()
         {
@@ -200,7 +257,7 @@ namespace TokBaterie
                 "Minimum / maximum: " + Forecast.Watts(all.Minimum) + " / " + Forecast.Watts(all.Maximum) +
                 "   |   Průměr " + (all.MeasuredSeconds > 0 ? Forecast.Watts(all.Average) : "—") + Environment.NewLine +
                 "Ekvivalentní cykly (odebrané Wh / aktuální plná kapacita): " + (all.Full > 0 ? (all.OutWh / all.Full.Value).ToString("0.00") : "—") +
-                capacityTrend + Environment.NewLine + (history.Error == null ? "Pokrytí měřením: " + Forecast.Duration(TimeSpan.FromSeconds(all.MeasuredSeconds)) : "Zápis historie: " + history.Error);
+                capacityTrend + Environment.NewLine + (history == null || history.Error == null ? "Pokrytí měřením: " + Forecast.Duration(TimeSpan.FromSeconds(all.MeasuredSeconds)) : "Zápis historie: " + history.Error);
         }
         async void ExportArchive()
         {
@@ -290,7 +347,7 @@ namespace TokBaterie
             var page = new TabPage("Upozornění") { BackColor = Canvas, Padding = new Padding(10) };
             var box = Card(1, 6);
             Rows(box, 36, 36, 36, 80, 28); box.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            var enabled = Toggle("Rozšířená upozornění", preferences.ExtraAlerts, v => { preferences.ExtraAlerts = v; extraArmed.Clear(); SavePreferences(); });
+            var enabled = Toggle("Rozšířená upozornění", preferences.ExtraAlerts, v => { preferences.ExtraAlerts = v; ResetExtraAlerts(); SavePreferences(); });
             var thresholds = new FlowLayoutPanel { Dock = DockStyle.Fill };
             thresholds.Controls.AddRange(new Control[] { SmallLabel("Odběr nad"), Number(preferences.HighWatts, 1, 500, v => preferences.HighWatts = v), SmallLabel("W    Výdrž pod"),
                 Number(preferences.LowMinutes, 1, 180, v => preferences.LowMinutes = v), SmallLabel("min") });
@@ -311,6 +368,11 @@ namespace TokBaterie
             box.Controls.Add(flags, 0, 3);
             box.Controls.Add(LabelText("Události od spuštění", 10, Ink, true), 0, 4);
             notificationLog = InfoBox(); box.Controls.Add(notificationLog, 0, 5); page.Controls.Add(box); return page;
+        }
+        void ResetExtraAlerts()
+        {
+            excessiveSince = idleSince = null; extraArmed.Clear(); previousAc = null;
+            previousHealth = priorFull = null; previousHealthAt = null;
         }
         void ExtraAlerts(Sample s)
         {
@@ -389,8 +451,8 @@ namespace TokBaterie
         Control AdvancedSettings()
         {
             var box = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(6) };
-            box.Controls.Add(Toggle("Automatický interval měření", preferences.Adaptive, v => { preferences.Adaptive = v; ConfigureCadence(); SavePreferences(); }));
-            box.Controls.Add(Toggle("Ukládat historii pouze místně", preferences.RecordHistory, v => { preferences.RecordHistory = v; if (history != null) history.Reset(); SavePreferences(); }));
+            
+            box.Controls.Add(Toggle("Ukládat historii pouze místně", preferences.RecordHistory, v => { preferences.RecordHistory = v; if (history != null) { history.Reset(); if (!v) history.Flush(false); } SavePreferences(); }));
             box.Controls.Add(Toggle("Okno vždy nahoře", preferences.AlwaysOnTop, v => { preferences.AlwaysOnTop = v; TopMost = v; SavePreferences(); }));
             box.Controls.Add(SmallLabel("Barevný motiv"));
             box.Controls.Add(Choice(new[] { "Podle Windows", "Světlý", "Tmavý" }, preferences.AutomaticTheme ? 0 : preferences.DarkTheme ? 2 : 1,
@@ -412,16 +474,25 @@ namespace TokBaterie
             var compactButton = new Button { Text = "Kompaktní okno", AutoSize = true }; compactButton.Click += delegate { OpenCompact(); }; box.Controls.Add(compactButton);
             var settingsExport = new Button { Text = "Export nastavení", AutoSize = true }; settingsExport.Click += delegate { ExportPreferences(); }; box.Controls.Add(settingsExport);
             var settingsImport = new Button { Text = "Import nastavení (po restartu)", AutoSize = true }; settingsImport.Click += delegate { ImportPreferences(); }; box.Controls.Add(settingsImport);
-            var update = new Button { Text = "Zkontrolovat aktualizaci", AutoSize = true }; update.Click += async delegate
-            {
-                update.Enabled = false; try { string msg = await Task.Run(() => Diagnostics.UpdateCheck()); if (!closing) MessageBox.Show(this, msg); }
-                catch (Exception ex) { if (!closing) MessageBox.Show(this, "Kontrola nebyla úspěšná: " + ex.Message); }
-                finally { if (!closing) update.Enabled = true; }
-            }; box.Controls.Add(update);
             var github = new Button { Text = "Otevřít GitHub", AutoSize = true }; github.Click += delegate { Process.Start("https://github.com/Martin-CHT/Baterie-NTB"); }; box.Controls.Add(github);
             var logButton = new Button { Text = "Otevřít složku dat a diagnostiky", AutoSize = true }; logButton.Click += delegate { Directory.CreateDirectory(Diagnostics.Folder); Process.Start(Diagnostics.Folder); }; box.Controls.Add(logButton);
             return box;
         }
+        Control UpdateSettings()
+        {
+            var pane = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(12), AutoScroll = true };
+            pane.Controls.Add(SmallLabel("Nainstalovaná verze: " + Updater.Current.ToString(3)));
+            pane.Controls.Add(Toggle("Automaticky zjišťovat novou verzi (2× denně)", preferences.AutoUpdateCheck,
+                v => { preferences.AutoUpdateCheck = v; SavePreferences(); if (v) { nextUpdateCheck = DateTimeOffset.MinValue; CheckUpdate(false); } }));
+            var update = new Button { Text = "Zkontrolovat a nainstalovat aktualizaci", AutoSize = true };
+            update.Click += delegate { CheckUpdate(true); };
+            pane.Controls.Add(update);
+            updateStatus = new Label { Text = "Zatím neověřeno.", AutoSize = true, MaximumSize = new Size(480, 0), Margin = new Padding(3, 10, 3, 0) };
+            pane.Controls.Add(updateStatus);
+            pane.Controls.Add(SmallLabel("Instalace jen po potvrzení. Balíček se kontroluje pomocí SHA-256."));
+            return pane;
+        }
+
         void ExportPreferences()
         {
             using (var d = new SaveFileDialog { Filter = "XML (*.xml)|*.xml", FileName = "TokBaterie-nastaveni.xml" })
@@ -434,8 +505,8 @@ namespace TokBaterie
             {
                 if (d.ShowDialog(this) != DialogResult.OK) return;
                 var src = new PreferencesFile(d.FileName); Preferences loaded = src.Load();
-                if (src.LoadFailed || !file.TrySave(loaded)) { MessageBox.Show(this, "Nastavení se nepodařilo importovat."); return; }
-                profileDirty = savingFailed = false; MessageBox.Show(this, "Import dokončen. Aplikace se ukončí; znovu ji spusť."); ExitAppWithoutSave();
+                if (!File.Exists(d.FileName) || src.LoadFailed || !file.TrySave(loaded)) { MessageBox.Show(this, "Nastavení se nepodařilo importovat."); return; }
+                profileDirty = savingFailed = false; ExitAppWithoutSave();
             }
         }
         bool skipSave;
@@ -448,15 +519,16 @@ namespace TokBaterie
             compactValue = new Label { Dock = DockStyle.Top, Height = 50, Font = new Font("Segoe UI", 21, FontStyle.Bold), TextAlign = ContentAlignment.MiddleCenter };
             compactInfo = new Label { Dock = DockStyle.Fill, ForeColor = darkApplied ? Color.WhiteSmoke : Ink, Font = new Font("Segoe UI", 10), TextAlign = ContentAlignment.MiddleCenter };
             compact.Controls.Add(compactInfo); compact.Controls.Add(compactValue);
-            compact.FormClosed += delegate { compact = null; compactValue = compactInfo = null; };
-            UpdateCompact(); compact.Show();
+            compact.FormClosed += delegate { compact = null; compactValue = compactInfo = null; ConfigureCadence(); };
+            UpdateCompact(); compact.Show(); ConfigureCadence(); RequestRead();
         }
         void UpdateCompact()
         {
-            if (compact == null || current == null) return;
+            if (compact == null) return;
+            if (current == null) { compactValue.Text = "—"; compactInfo.Text = "Čekám na údaje"; return; }
             double? w = IsEstimated(current) ? trend.InferredWatts : current.Watts;
             compactValue.Text = Forecast.Percent(current.Percent) + "   " + Forecast.Watts(w); compactValue.ForeColor = PowerBadge.ColorFor(w);
-            var a = preferences.Thresholds.Where(r => r.Charge == (current.Flow == Flow.Charging)).Where(r => r.Standard)
+            var a = preferences.Thresholds.Where(r => r.Charge == (current.Flow == Flow.Charging || (current.Flow == Flow.Paused && current.OnAc == true))).Where(r => r.Standard)
                 .Select(r => r.Percent + " %: " + Predict(current, r, preferences.ChargeLimit, trend, profile).Remaining);
             compactInfo.Text = string.Join(Environment.NewLine, a);
         }

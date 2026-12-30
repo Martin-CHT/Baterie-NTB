@@ -1,7 +1,7 @@
 name: Windows build and tests
 on:
   push:
-    branches: [main, v2-preview]
+    branches: [main, v2-preview, v2.0.1-audit]
     paths: ['zdrojovy-kod/**', '.github/workflows/windows-build.yml']
   workflow_dispatch:
 permissions:
@@ -21,11 +21,24 @@ jobs:
         run: |
           $p = Start-Process -FilePath "$PWD\zdrojovy-kod\TokBaterie.exe" -ArgumentList '--self-test' -Wait -PassThru
           if ($p.ExitCode -ne 0) { if (Test-Path TokBaterie-test-error.txt) { Get-Content TokBaterie-test-error.txt }; exit $p.ExitCode }
+      - name: Exercise live timer, recovery, settings and history
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "$PWD\zdrojovy-kod\TokBaterie.exe" -ArgumentList '--live-test' -PassThru
+          if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "Live test timed out" }
+          if ($p.ExitCode -ne 0) { if (Test-Path TokBaterie-live-error.txt) { Get-Content TokBaterie-live-error.txt }; exit $p.ExitCode }
+      - name: Probe actual Windows battery provider
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "$PWD\zdrojovy-kod\TokBaterie.exe" -ArgumentList '--probe', 'battery-probe.txt' -PassThru
+          if (-not $p.WaitForExit(20000)) { $p.Kill(); throw "Battery probe timed out" }
+          if ($p.ExitCode -ne 0) { exit $p.ExitCode }
+          Get-Content battery-probe.txt
       - name: Smoke test UI and render previews
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force previews | Out-Null
-          foreach ($mode in @('demo','demo-charge','demo-graph','demo-settings')) {
+          foreach ($mode in @('demo','demo-charge','demo-graph','demo-settings','demo-limit','demo-history','demo-health','demo-system','demo-alerts')) {
             $png = "$PWD\previews\$mode.png"
             $p = Start-Process -FilePath "$PWD\zdrojovy-kod\TokBaterie.exe" -ArgumentList "--$mode", ('"{0}"' -f $png) -PassThru
             if (-not $p.WaitForExit(30000)) { $p.Kill(); throw "UI smoke timed out: $mode" }
@@ -40,9 +53,9 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force package | Out-Null
           Copy-Item zdrojovy-kod\TokBaterie.exe,zdrojovy-kod\TokBaterie.exe.config,Spusteni.txt,Audit_a_zmeny.md package
-          Compress-Archive -Path package\* -DestinationPath TokBaterie_2.0.0.zip
-          Get-FileHash TokBaterie_2.0.0.zip -Algorithm SHA256 | Format-List
+          Compress-Archive -Path package\* -DestinationPath TokBaterie_2.0.1.zip
+          Get-FileHash TokBaterie_2.0.1.zip -Algorithm SHA256 | Format-List
       - uses: actions/upload-artifact@v4
         with:
-          name: TokBaterie-2.0.0
-          path: TokBaterie_2.0.0.zip
+          name: TokBaterie-2.0.1
+          path: TokBaterie_2.0.1.zip

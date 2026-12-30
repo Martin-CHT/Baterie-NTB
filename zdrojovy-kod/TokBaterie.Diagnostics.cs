@@ -13,11 +13,12 @@ namespace TokBaterie
 {
     static class Diagnostics
     {
+        static readonly object LogLock = new object();
         public static string Folder { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TokBaterie"); } }
         public static void LogAsync(string message) { Task.Run(() => Log(message)); }
         public static void Log(string message)
         {
-            try
+            lock (LogLock) try
             {
                 Directory.CreateDirectory(Folder);
                 string path = Path.Combine(Folder, "diagnostika.log");
@@ -126,21 +127,6 @@ namespace TokBaterie
             {
                 if (on) key.SetValue("TokBaterie", "\"" + System.Windows.Forms.Application.ExecutablePath + "\" --minimized");
                 else key.DeleteValue("TokBaterie", false);
-            }
-        }
-        public static string UpdateCheck()
-        {
-            // Fixed origin; no downloading/executing code. User opens GitHub manually.
-            var request = (HttpWebRequest)WebRequest.Create("https://raw.githubusercontent.com/Martin-CHT/Baterie-NTB/main/version.txt");
-            request.Timeout = 8000; request.ReadWriteTimeout = 8000; request.AllowAutoRedirect = false;
-            using (var response = request.GetResponse())
-            using (var reader = new StreamReader(response.GetResponseStream()))
-            {
-                char[] chars = new char[64];
-                string versionText = new string(chars, 0, reader.ReadBlock(chars, 0, chars.Length)).Trim();
-                Version remote;
-                if (!Version.TryParse(versionText, out remote)) return "Server neposkytl platnou verzi.";
-                return remote > typeof(Diagnostics).Assembly.GetName().Version ? "Nová verze: " + remote + ". Stáhni ji na GitHubu." : "Používáš aktuální verzi.";
             }
         }
     }

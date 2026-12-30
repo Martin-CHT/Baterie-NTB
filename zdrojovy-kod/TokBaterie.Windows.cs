@@ -52,13 +52,13 @@ namespace TokBaterie
             int? capacity, int? full, int? design, int? rate)
         {
             Sample sample = Fallback(now, system);
-            if (batteryStatus == "NotPresent") return sample;
+            if (batteryStatus == "NotPresent") { sample.Flow = Flow.NoBattery; sample.Percent = null; sample.WindowsRemaining = null; return sample; }
 
-            sample.Detailed = true;
             sample.Stored = Energy(capacity, true);
             sample.Full = Energy(full, false);
             sample.Design = Energy(design, false);
-            sample.Watts = rate.HasValue && rate != int.MinValue ? rate / 1000.0 : null;
+            sample.Watts = rate.HasValue && rate != int.MinValue && Math.Abs((long)rate.Value) <= 10000000 ? rate / 1000.0 : null;
+            sample.Detailed = sample.Stored.HasValue || sample.Full.HasValue || sample.Design.HasValue || sample.Watts.HasValue;
             if (sample.Stored.HasValue && sample.Full.HasValue)
                 sample.Percent = Math.Min(100.0, sample.Stored.Value * 100 / sample.Full.Value);
 
@@ -72,7 +72,7 @@ namespace TokBaterie
 
         static double? Energy(int? milliwattHours, bool allowZero)
         {
-            return milliwattHours >= (allowZero ? 0 : 1) ? milliwattHours / 1000.0 : null;
+            return milliwattHours >= (allowZero ? 0 : 1) && milliwattHours <= 10000000 ? milliwattHours / 1000.0 : null;
         }
 
         static int? ReadCriticalLevel()
@@ -97,7 +97,7 @@ namespace TokBaterie
             SystemPowerStatus status = system.Value;
             if (status.BatteryLifePercent <= 100) sample.Percent = status.BatteryLifePercent;
             if (status.AcLineStatus < 2) sample.OnAc = status.AcLineStatus == 1;
-            if (status.BatteryFlag != 255 && (status.BatteryFlag & 128) != 0) sample.Flow = Flow.NoBattery;
+            if (status.BatteryFlag != 255 && (status.BatteryFlag & 128) != 0) { sample.Flow = Flow.NoBattery; sample.Percent = null; }
             else if (status.BatteryFlag != 255 && (status.BatteryFlag & 8) != 0) sample.Flow = Flow.Charging;
             else if (sample.OnAc == false && sample.Percent.HasValue) sample.Flow = Flow.Discharging;
             else if (sample.OnAc == true && sample.Percent.HasValue) sample.Flow = Flow.Paused;

@@ -37,6 +37,7 @@ namespace TokBaterie
         public int RefreshSeconds = 2;
         public bool Adaptive = true, AutomaticTheme = true, DarkTheme, AlwaysOnTop;
         public bool ExtraAlerts, AlertSound, RecordHistory = true;
+        public bool AutoUpdateCheck = true;
         public bool AlertHigh = true, AlertRuntime = true, AlertAC = true, AlertIdle = true, AlertACDrain = true, AlertCapacity = true, AlertDeadline = true;
         public int HighWatts = 40, LowMinutes = 15, AlertDelay = 30;
         public int BadgeMode, FontPercent = 100, CompactOpacity = 95;

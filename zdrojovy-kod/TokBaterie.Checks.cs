@@ -1,6 +1,9 @@
 using System;
 using System.Drawing;
 using System.IO;
+using System.IO.Compression;
+using System.Threading;
+using System.Diagnostics;
 using System.Linq;
 using System.Windows.Forms;
 
@@ -21,6 +24,7 @@ namespace TokBaterie
                 Telemetry();
                 ShellAndGraph();
                 HistoryAndWindows();
+                CadenceAndUpdater();
                 return 0;
             }
             catch (Exception exception)
@@ -28,6 +32,122 @@ namespace TokBaterie
                 File.WriteAllText("TokBaterie-test-error.txt", exception.ToString());
                 return 1;
             }
+        }
+
+        static void CadenceAndUpdater()
+        {
+            Assert(Sampling.Cadence(2, true, true, false, false, Flow.Paused, true, false) == 2, "visible paused honors interval");
+            Assert(Sampling.Cadence(2, true, false, false, false, Flow.Paused, true, false) == 30, "background idle slows");
+            Assert(Sampling.Cadence(2, true, false, false, true, Flow.Paused, true, false) == 2, "compact stays live");
+            Assert(Sampling.Cadence(7, false, false, true, false, Flow.Paused, true, true) == 7, "manual exact");
+            Assert(Sampling.Cadence(3, true, true, false, false, Flow.Charging, true, true) == 1, "settling responds");
+            var unavailable = WindowsBattery.Decode(At, null, "NotPresent", 50000, 60000, 70000, 5000);
+            Assert(unavailable.Flow == Flow.NoBattery && unavailable.Watts == null, "no battery clears detailed telemetry");
+            var unknown = WindowsBattery.Decode(At, null, "Idle", -1, 0, int.MaxValue, int.MaxValue);
+            Assert(!unknown.Detailed && !unknown.Watts.HasValue && !unknown.Design.HasValue, "reject sentinel readings");
+
+            string root = Path.Combine(Path.GetTempPath(), "TokBaterie-updater-test-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+            try
+            {
+                string incoming = Path.Combine(root, "incoming"); Directory.CreateDirectory(incoming);
+                File.Copy(Application.ExecutablePath, Path.Combine(incoming, "TokBaterie.exe"));
+                File.WriteAllText(Path.Combine(incoming, "TokBaterie.exe.config"), "<configuration/>");
+                string zip = Path.Combine(root, "package.zip");
+                ZipFile.CreateFromDirectory(incoming, zip);
+                var info = UpdateInfo.Parse(Updater.Current + "
+" + Updater.Sha256(zip));
+                Assert(info.PackageName == "TokBaterie_" + Updater.Current.ToString(3) + ".zip", "fixed updater package name");
+                string stage = Path.Combine(root, "stage"); Directory.CreateDirectory(stage);
+                Updater.Extract(zip, info, stage);
+                Assert(Updater.Sha256(Path.Combine(stage, "TokBaterie.exe")) == Updater.Sha256(Application.ExecutablePath), "verified extraction");
+                bool rejected = false;
+                try { Updater.Extract(zip, UpdateInfo.Parse(Updater.Current + "
+" + new string('0', 64)), stage); }
+                catch (InvalidDataException) { rejected = true; }
+                Assert(rejected, "reject corrupt hash");
+                rejected = false;
+                try { UpdateInfo.Parse("2.0.2.0
+https://example.com/evil.zip"); } catch (InvalidDataException) { rejected = true; }
+                Assert(rejected, "reject arbitrary manifest URL");
+                var installed = Path.Combine(root, "installed.exe");
+                File.WriteAllText(installed, "old"); File.WriteAllText(installed + ".config", "old config");
+                Updater.InstallFiles(installed, stage);
+                Assert(Updater.Sha256(installed) == Updater.Sha256(Application.ExecutablePath) && File.ReadAllText(installed + ".config") == "<configuration/>", "both installed");
+                File.WriteAllText(installed, "original"); File.Delete(installed + ".config"); Directory.CreateDirectory(installed + ".config");
+                rejected = false;
+                try { Updater.InstallFiles(installed, stage); } catch (IOException) { rejected = true; } catch (UnauthorizedAccessException) { rejected = true; }
+                Assert(rejected && File.ReadAllText(installed) == "original", "rollback when config replacement fails");
+            }
+            finally { Directory.Delete(root, true); }
+        }
+
+        public static int LiveSmoke()
+        {
+            string root = Path.Combine(Path.GetTempPath(), "TokBaterie-live-test-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+            try
+            {
+                var store = new PreferencesFile(Path.Combine(root, "settings.xml"));
+                var prefs = Preferences.Default(); prefs.AutoUpdateCheck = false; prefs.Adaptive = false; prefs.RefreshSeconds = 1;
+                prefs.ExtraAlerts = false;
+                Assert(store.TrySave(prefs), "write isolated settings");
+                int calls = 0, phase = 0; Exception failure = null; var clock = Stopwatch.StartNew(); long phaseAt = 0;
+                Func<Sample> reader = () =>
+                {
+                    int n = Interlocked.Increment(ref calls);
+                    if (n == 3) throw new IOException("synthetic read failure");
+                    var item = SampleAt(0, 60 - n * 0.1, n < 6 ? -20 : 30, n < 6 ? Flow.Discharging : Flow.Charging);
+                    item.At = DateTimeOffset.UtcNow; return item;
+                };
+                using (var form = new MonitorForm(false, store, reader, Path.Combine(root, "history")))
+                using (var t = new System.Windows.Forms.Timer { Interval = 100 })
+                {
+                    t.Tick += delegate
+                    {
+                        try
+                        {
+                            if (clock.Elapsed.TotalSeconds > 30) throw new InvalidOperationException("Live polling test timed out at phase " + phase + ", calls " + calls);
+                            if (phase == 0 && calls >= 2 && form.TestCurrent != null)
+                            {
+                                Assert(form.TestInterval == 1, "manual timer starts at one second");
+                                form.OpenTab(1); phase = 1;
+                            }
+                            else if (phase == 1 && calls >= 4 && form.TestCurrent != null)
+                            {
+                                form.OpenTab(0); Assert(form.TestDisplayedLevel == Forecast.Percent(form.TestCurrent.Percent), "overview refresh after graph and read error");
+                                form.TestSetInterval(2); Assert(form.TestInterval == 2, "manual change applies immediately");
+                                form.TestSetAdaptive(true); form.WindowState = FormWindowState.Minimized;
+                                Assert(form.TestInterval >= 5, "minimized adaptive cadence"); phaseAt = clock.ElapsedMilliseconds; phase = 2;
+                            }
+                            else if (phase == 2 && clock.ElapsedMilliseconds - phaseAt > 400)
+                            {
+                                form.OpenTab(0); Assert(form.TestInterval == 2, "restore immediately restores foreground interval");
+                                form.TestFailOrResume(true); Assert(form.TestCurrent == null, "suspend invalidates stale sample");
+                                form.TestFailOrResume(false); phase = 3;
+                            }
+                            else if (phase == 3 && form.TestCurrent != null && calls >= 6)
+                            {
+                                Assert(form.TestCurrent.Flow == Flow.Charging, "resume and flow change");
+                                form.OpenCompact(); form.OpenTab(3); form.OpenTab(4); form.OpenTab(6); form.OpenTab(2);
+                                phase = 4; phaseAt = clock.ElapsedMilliseconds;
+                            }
+                            else if (phase == 4 && clock.ElapsedMilliseconds - phaseAt > 500)
+                            { t.Stop(); form.ExitApp(); }
+                        }
+                        catch (Exception ex) { failure = ex; t.Stop(); form.ExitApp(); }
+                    };
+                    form.Shown += delegate { t.Start(); };
+                    Application.Run(form);
+                }
+                if (failure != null) throw failure;
+                Assert(phase == 4, "live-smoke complete");
+                Assert(store.Load().RefreshSeconds == 2, "interval persists at shutdown");
+                Assert(Directory.GetFiles(Path.Combine(root, "history"), "*.minutes").Length > 0, "history flushed at exit");
+                return 0;
+            }
+            catch (Exception ex) { File.WriteAllText("TokBaterie-live-error.txt", ex.ToString()); return 1; }
+            finally { try { Directory.Delete(root, true); } catch { } }
         }
 
         static void Forecasts()

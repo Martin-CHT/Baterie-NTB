@@ -53,6 +53,7 @@ namespace TokBaterie
         readonly string root;
         readonly object io = new object();
         readonly List<EnergyRecord> pending = new List<EnergyRecord>();
+        readonly List<EnergyRecord> unsaved = new List<EnergyRecord>();
         EnergyRecord active;
         Sample previous;
         int previousInterval;
@@ -84,9 +85,12 @@ namespace TokBaterie
                         if (s.Flow == Flow.Charging) r.ChargeSeconds += part;
                         if (w.HasValue)
                         {
-                            r.MeasuredSeconds += part; r.WeightedWatts += w.Value * part;
-                            if (w > 0) r.InWh += w.Value * part / 3600;
-                            if (w < 0) r.OutWh -= w.Value * part / 3600;
+                            double startFraction = (from - previous.At.UtcDateTime).TotalSeconds / dt;
+                            double endFraction = (end - previous.At.UtcDateTime).TotalSeconds / dt;
+                            double rate = previous.Watts.Value + (s.Watts.Value - previous.Watts.Value) * (startFraction + endFraction) / 2;
+                            r.MeasuredSeconds += part; r.WeightedWatts += rate * part;
+                            if (rate > 0) r.InWh += rate * part / 3600;
+                            if (rate < 0) r.OutWh -= rate * part / 3600;
                         }
                         from = end;
                     }
@@ -116,7 +120,7 @@ namespace TokBaterie
         public void Flush(bool final)
         {
             if (final && active != null) { pending.Add(active); active = null; }
-            if (pending.Count == 0) return;
+            if (pending.Count == 0 && !final) return;
             var records = pending.ToArray(); pending.Clear();
             writer = writer.ContinueWith(t =>
             {
@@ -124,16 +128,36 @@ namespace TokBaterie
                 {
                     try
                     {
+                        unsaved.AddRange(records);
                         Directory.CreateDirectory(root);
-                        foreach (var group in records.GroupBy(r => r.At.Date))
-                            File.AppendAllLines(Path.Combine(root, group.Key.ToString("yyyyMMdd") + ".minutes"), group.Select(r => r.Encode()));
+                        foreach (var group in unsaved.GroupBy(r => r.At.Date).ToArray())
+                        {
+                            string path = Path.Combine(root, group.Key.ToString("yyyyMMdd") + ".minutes");
+                            using (var stream = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read))
+                            {
+                                long offset = stream.Length; stream.Position = offset;
+                                try
+                                {
+                                    var bytes = System.Text.Encoding.UTF8.GetBytes(string.Join(Environment.NewLine, group.Select(r => r.Encode())) + Environment.NewLine);
+                                    stream.Write(bytes, 0, bytes.Length); stream.Flush();
+                                }
+                                catch
+                                {
+                                    // If rollback is impossible, the file may have partial data: do not duplicate that group.
+                                    try { stream.SetLength(offset); stream.Flush(); }
+                                    catch { foreach (var item in group) unsaved.Remove(item); }
+                                    throw;
+                                }
+                            }
+                            foreach (var item in group) unsaved.Remove(item);
+                        }
                         if (lastMaintenance != DateTime.UtcNow.Date) { Compact(); lastMaintenance = DateTime.UtcNow.Date; }
                         Error = null;
                     }
                     catch (Exception ex) { Error = ex.Message; }
                 }
             }, TaskScheduler.Default);
-            if (final) writer.Wait(1500);
+            if (final) try { writer.Wait(5000); } catch { }
         }
         void Compact()
         {
@@ -176,6 +200,7 @@ namespace TokBaterie
                                 DateTimeStyles.None, out day) || day < from.Date || (path.EndsWith(".day") && File.Exists(Path.ChangeExtension(path, ".minutes")))) continue;
                             rows.AddRange(File.ReadLines(path).Select(EnergyRecord.Decode).Where(r => r != null && (r.At >= from || path.EndsWith(".day"))));
                         }
+                    rows.AddRange(unsaved.Where(r => r.At >= from));
                     rows.AddRange(extra.Where(r => r.At >= from));
                     return rows.OrderBy(r => r.At).ToArray();
                 }
@@ -189,6 +214,7 @@ namespace TokBaterie
     sealed class PowerWindow
     {
         readonly Queue<Tuple<Sample, int>> items = new Queue<Tuple<Sample, int>>();
+        public void Reset() { items.Clear(); }
         public void Add(Sample s, int interval)
         {
             if (items.Count > 0)
@@ -210,7 +236,9 @@ namespace TokBaterie
                 Sample p = a[i - 1].Item1, s = a[i].Item1;
                 if (!p.Watts.HasValue || !s.Watts.HasValue || s.At <= cutoff) continue;
                 double dt = (s.At - (p.At > cutoff ? p.At : cutoff)).TotalSeconds;
-                sum += (p.Watts.Value + s.Watts.Value) * .5 * dt; duration += dt;
+                double fraction = (s.At - p.At).TotalSeconds > 0 ? dt / (s.At - p.At).TotalSeconds : 0;
+                double atStart = s.Watts.Value - (s.Watts.Value - p.Watts.Value) * fraction;
+                sum += (atStart + s.Watts.Value) * .5 * dt; duration += dt;
             }
             return duration > 0 ? (double?)(sum / duration) : a[a.Length - 1].Item1.Watts;
         }

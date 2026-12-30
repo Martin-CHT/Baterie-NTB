@@ -20,6 +20,15 @@ namespace TokBaterie
 
     static class Sampling
     {
+        public static int Cadence(int configured, bool adaptive, bool visible, bool minimized, bool compact, Flow flow, bool? ac, bool settling)
+        {
+            configured = Math.Max(1, Math.Min(30, configured));
+            if (!adaptive) return configured;
+            if (settling) return 1;
+            if ((visible && !minimized) || compact) return configured;
+            if (flow == Flow.Paused && ac == true) return 30;
+            return Math.Max(configured, flow == Flow.Charging ? 10 : 5);
+        }
         public static TimeSpan MaximumGap(int seconds)
         {
             return TimeSpan.FromSeconds(Math.Max(10, seconds * 2.5 + 1));
@@ -33,7 +42,7 @@ namespace TokBaterie
         readonly List<Sample> pending = new List<Sample>();
         Sample previous;
         DateTimeOffset? lastEnergyChange;
-        int seconds = 2;
+        int seconds = 2, previousSeconds = 2;
         public double? AverageWatts { get; private set; }
         public double? InferredWatts { get; private set; }
         public bool Settling { get; private set; }
@@ -42,7 +51,7 @@ namespace TokBaterie
 
         public void UpdateInterval(int refreshSeconds)
         {
-            seconds = refreshSeconds;
+            seconds = previousSeconds = refreshSeconds;
             samples.Clear();
             stable.Clear();
             pending.Clear();
@@ -58,7 +67,7 @@ namespace TokBaterie
             Settling = false;
             if (previous != null && (previous.Flow != current.Flow || previous.OnAc != current.OnAc ||
                 previous.Detailed != current.Detailed || current.At <= previous.At ||
-                current.At - previous.At > Sampling.MaximumGap(seconds)))
+                current.At - previous.At > Sampling.MaximumGap(Math.Max(seconds, previousSeconds))))
             {
                 samples.Clear();
                 stable.Clear();
@@ -70,7 +79,7 @@ namespace TokBaterie
             if (previous != null && current.Stored.HasValue && previous.Stored.HasValue &&
                 (current.Stored.Value - previous.Stored.Value) * direction > 0.0001)
                 lastEnergyChange = current.At;
-            previous = current;
+            previous = current; previousSeconds = seconds;
             if (direction == 0) return;
 
             while (samples.Count > 0 && current.At - samples.Peek().At > TimeSpan.FromSeconds(Math.Max(60, seconds * 3)))
@@ -136,13 +145,13 @@ namespace TokBaterie
 
         public static TimeSpan? TimePerPoint(Sample sample, double? watts)
         {
-            if (!sample.Full.HasValue || !Usable(watts)) return null;
+            if (!(sample.Full > 0) || !Usable(watts)) return null;
             return ToDuration(sample.Full.Value / 100 / Math.Abs(watts.Value));
         }
 
         public static TimeSpan? ToDischargeTarget(Sample sample, double? watts, double target)
         {
-            if (!sample.Stored.HasValue || !sample.Full.HasValue || !Usable(watts) || watts.Value >= 0) return null;
+            if (!sample.Stored.HasValue || !(sample.Full > 0) || !Usable(watts) || watts.Value >= 0) return null;
             return ToDuration(Math.Max(0, sample.Stored.Value - sample.Full.Value * target / 100) / -watts.Value);
         }
 
@@ -278,7 +287,7 @@ namespace TokBaterie
         public TimeSpan? Estimate(Sample sample, double? watts, int target, out int learnedBands, out int unknownBands)
         {
             learnedBands = unknownBands = 0;
-            if (!sample.Full.HasValue || !sample.Stored.HasValue || !Forecast.Usable(watts) || watts.Value <= 0) return null;
+            if (!(sample.Full > 0) || !sample.Stored.HasValue || !Forecast.Usable(watts) || watts.Value <= 0) return null;
             double current = Math.Min(100.0, sample.Stored.Value * 100 / sample.Full.Value);
             if (target <= current) return TimeSpan.Zero;
             int currentBand = Band(current);

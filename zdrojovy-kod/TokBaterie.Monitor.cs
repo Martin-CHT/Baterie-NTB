@@ -23,7 +23,12 @@ namespace TokBaterie
         readonly Preferences preferences;
         readonly ChargeProfile profile;
         readonly AlertTracker alerts = new AlertTracker();
-        readonly WindowsBattery battery = new WindowsBattery();
+        WindowsBattery battery = new WindowsBattery();
+        readonly Func<Sample> readSample;
+        Task<Sample> abandoned;
+        readonly string historyRoot;
+        bool suspended, stale;
+        int sampleEpoch;
         readonly Trend trend = new Trend();
         readonly Timer timer = new Timer { Interval = 2000 };
         readonly ShellPresentation shell = new ShellPresentation();
@@ -50,10 +55,12 @@ namespace TokBaterie
         int demoStep;
         const int DemoScenarios = 5;
 
-        public MonitorForm(bool demo, PreferencesFile file)
+        public MonitorForm(bool demo, PreferencesFile file, Func<Sample> readSample = null, string historyRoot = null)
         {
             this.demo = demo;
             this.file = file;
+            this.readSample = readSample;
+            this.historyRoot = historyRoot;
             preferences = file == null ? Preferences.Default() : file.Load();
             profile = new ChargeProfile(preferences);
             timer.Interval = preferences.RefreshSeconds * 1000;
@@ -84,38 +91,40 @@ namespace TokBaterie
             else
             {
                 tray = new TrayIndicator(this);
-                timer.Tick += async delegate { await ReadBattery(); };
-                Shown += async delegate { timer.Start(); await ReadBattery(); };
+                timer.Tick += async delegate { if (preferences.AutoUpdateCheck && DateTimeOffset.UtcNow >= nextUpdateCheck) CheckUpdate(false); await ReadBattery(); };
+                Shown += async delegate { timer.Start(); if (preferences.AutoUpdateCheck) CheckUpdate(false); await ReadBattery(); };
             }
         }
 
         async Task ReadBattery()
         {
-            if (closing) return;
+            if (closing || suspended) return;
             if (polling)
             {
                 if (current != null && DateTimeOffset.UtcNow - current.At > Sampling.MaximumGap(actualSeconds))
-                {
-                    footer.Text = "Čekám na nové údaje z Windows od " + LocalClock(current.At) + ".";
-                    foreach (DataGridViewRow row in targets.Rows)
-                    {
-                        row.Cells[1].Value = "Čekám na údaje";
-                        row.Cells[2].Value = Forecast.Missing;
-                    }
-                    windowsTime.Text = criticalTime.Text = perPoint.Text = Forecast.Missing;
-                    power.Text = Forecast.Missing;
-                    powerSource.Text = "Čekám na nové měření";
-                    UpdateShell(null, current.Percent, false);
-                    if (history != null) history.Reset();
-                }
+                    MarkUnavailable("Čekám na nové údaje z Windows od " + LocalClock(current.At) + ".");
                 return;
             }
 
-            polling = true;
+            polling = true; int epoch = sampleEpoch;
             try
             {
-                Sample sample = await Task.Run(() => battery.Read());
-                if (!closing) { fault = null; UpdateSample(sample); }
+                var worker = readSample ?? new Func<Sample>(battery.Read);
+                Task<Sample> task = Task.Run(worker);
+                if (await Task.WhenAny(task, Task.Delay(12000)) != task)
+                {
+                    if (!closing) MarkUnavailable("Odečet Windows překročil časový limit. Zkouším obnovu.");
+                    // Only one abandoned worker. Never create an unlimited queue of native calls.
+                    if (abandoned == null || abandoned.IsCompleted)
+                    {
+                        abandoned = task;
+                        var observer = task.ContinueWith(t => { var ignored = t.Exception; GC.KeepAlive(ignored); }, TaskContinuationOptions.OnlyOnFaulted); GC.KeepAlive(observer);
+                        battery = new WindowsBattery();
+                        return;
+                    }
+                }
+                Sample sample = await task;
+                if (!closing && !suspended && epoch == sampleEpoch) { fault = null; stale = false; UpdateSample(sample); }
             }
             catch (Exception ex)
             {
@@ -123,23 +132,33 @@ namespace TokBaterie
                 {
                     bool changed = fault != ex.Message;
                     fault = ex.Message;
-                    footer.Text = "Měření selhalo – další pokus automaticky.";
-                    current = null; trend.UpdateInterval(actualSeconds);
-                    if (history != null) history.Reset();
-                    power.Text = level.Text = stored.Text = full.Text = design.Text = health.Text = windowsTime.Text = criticalTime.Text = perPoint.Text = Forecast.Missing;
-                    state.Text = "Údaje nejsou dostupné"; powerSource.Text = fault; bar.UpdateLevel(null, Blue);
-                    foreach (DataGridViewRow row in targets.Rows) { row.Cells[1].Value = "Údaje chybí"; row.Cells[2].Value = Forecast.Missing; }
-                    tray.Update(new Sample(), null, false); UpdateShell(null, null, false);
+                    MarkUnavailable("Měření selhalo – další pokus automaticky.");
                     if (changed || DateTimeOffset.UtcNow > nextErrorLog)
                     { nextErrorLog = DateTimeOffset.UtcNow.AddMinutes(1); var details = ex.ToString(); Diagnostics.LogAsync(details); }
                 }
             }
             finally { polling = false; }
-            if (pollAgain && !closing)
+            if (pollAgain && !closing && !suspended)
             {
                 pollAgain = false;
                 await ReadBattery();
             }
+        }
+
+        void MarkUnavailable(string message)
+        {
+            if (stale) return;
+            stale = true;
+            current = null; trend.UpdateInterval(actualSeconds); windows.Reset(); profile.ResetObservation(); alerts.Reset();
+            if (history != null) history.Reset();
+            ResetExtraAlerts();
+            footer.Text = message;
+            power.Text = level.Text = stored.Text = full.Text = design.Text = health.Text = windowsTime.Text = criticalTime.Text = perPoint.Text = Forecast.Missing;
+            state.Text = "Údaje nejsou dostupné"; powerSource.Text = "Čekám na měření"; bar.UpdateLevel(null, Blue);
+            foreach (DataGridViewRow row in targets.Rows) { row.Cells[1].Value = "Údaje chybí"; row.Cells[2].Value = Forecast.Missing; }
+            if (forecastDetails != null) forecastDetails.Text = message;
+            if (healthDetails != null) healthDetails.Text = message;
+            UpdateCompact(); UpdateShell(null, null, false);
         }
 
         void SetRefreshInterval(int seconds)
@@ -156,7 +175,7 @@ namespace TokBaterie
 
         void RequestRead()
         {
-            if (demo || closing || !timer.Enabled) return;
+            if (demo || closing || suspended || !timer.Enabled || !IsHandleCreated) return;
             if (polling) { pollAgain = true; return; }
             BeginInvoke(new MethodInvoker(async delegate { if (!closing) await ReadBattery(); }));
         }
@@ -224,7 +243,7 @@ namespace TokBaterie
 
         void RenderCurrent()
         {
-            if (current == null) return;
+            if (current == null || stale) return;
             bool estimated = IsEstimated(current);
             Render(current, estimated ? trend.InferredWatts : current.Watts, estimated);
         }
@@ -542,8 +561,16 @@ namespace TokBaterie
                 {
                     if (shell.SupplyThumbnail(message.HWnd, ClientSize, true)) return;
                 }
-                else if (message.Msg == 0x0218 && (message.WParam.ToInt64() == 0x000A || message.WParam.ToInt64() == 0x0012))
-                    { if (history != null) history.Reset(); RequestRead(); }
+                else if (message.Msg == 0x0218 && message.WParam.ToInt64() == 4 && !demo)
+                {
+                    suspended = true; sampleEpoch++; pollAgain = false;
+                    MarkUnavailable("Měření pozastaveno při uspání.");
+                }
+                else if (message.Msg == 0x0218 && (message.WParam.ToInt64() == 0x000A || message.WParam.ToInt64() == 0x0012 || message.WParam.ToInt64() == 7) && !demo)
+                {
+                    suspended = false; sampleEpoch++; trend.UpdateInterval(actualSeconds); windows.Reset(); profile.ResetObservation();
+                    if (history != null) history.Reset(); ResetExtraAlerts(); RequestRead();
+                }
             }
             base.WndProc(ref message);
         }
@@ -591,6 +618,16 @@ namespace TokBaterie
             }
         }
 
+        internal Sample TestCurrent { get { return current; } }
+        internal int TestInterval { get { return actualSeconds; } }
+        internal string TestDisplayedLevel { get { return level.Text; } }
+        internal void TestSetInterval(int seconds) { SetRefreshInterval(seconds); }
+        internal void TestSetAdaptive(bool value) { SetAdaptive(value); }
+        internal void TestFailOrResume(bool suspend)
+        {
+            var message = Message.Create(Handle, 0x0218, new IntPtr(suspend ? 4 : 0x12), IntPtr.Zero);
+            WndProc(ref message);
+        }
         public void SavePreview(string path)
         {
             Show();

@@ -203,11 +203,12 @@ namespace TokBaterie
         TabPage Settings()
         {
             var page = new TabPage("Nastavení") { BackColor = Canvas, Padding = new Padding(10) };
-            var layout = Card(1, 9);
+            var layout = Card(1, 10);
             layout.Margin = Padding.Empty;
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 33));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 33));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 29));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
@@ -217,7 +218,8 @@ namespace TokBaterie
             var sections = new TabControl { Dock = DockStyle.Fill };
             var general = new TabPage("Hranice a měření"); general.Controls.Add(layout);
             var advanced = new TabPage("Vzhled a provoz"); advanced.Controls.Add(AdvancedSettings());
-            sections.TabPages.Add(general); sections.TabPages.Add(advanced); page.Controls.Add(sections);
+            var updates = new TabPage("Aktualizace"); updates.Controls.Add(UpdateSettings());
+            sections.TabPages.Add(general); sections.TabPages.Add(advanced); sections.TabPages.Add(updates); page.Controls.Add(sections);
             layout.Controls.Add(LabelText("Nabíjení a upozornění", 15, Ink, true), 0, 0);
 
             var limitRow = Grid(4, 1);
@@ -268,8 +270,12 @@ namespace TokBaterie
                 };
                 closeActions.Controls.Add(choice);
             }
-            layout.Controls.Add(closeActions, 0, 3);
-            layout.Controls.Add(LabelText("Hranice  ·  zaškrtnutím zapneš upozornění", 10, Ink, true), 0, 4);
+            var cadence = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, Margin = Padding.Empty };
+            var adaptiveControl = Toggle("Automatický interval na pozadí", preferences.Adaptive, SetAdaptive);
+            cadenceInfo = SmallLabel("Skutečný interval: " + preferences.RefreshSeconds + " s");
+            cadence.Controls.Add(adaptiveControl); cadence.Controls.Add(cadenceInfo); layout.Controls.Add(cadence, 0, 3);
+            layout.Controls.Add(closeActions, 0, 4);
+            layout.Controls.Add(LabelText("Hranice  ·  zaškrtnutím zapneš upozornění", 10, Ink, true), 0, 5);
             thresholdList = new CheckedListBox
             {
                 Dock = DockStyle.Fill, Margin = Padding.Empty, IntegralHeight = false, CheckOnClick = true,
@@ -286,7 +292,7 @@ namespace TokBaterie
                 Threshold selected = thresholdList.SelectedItem as Threshold;
                 removeThreshold.Enabled = selected != null && !selected.Standard;
             };
-            layout.Controls.Add(thresholdList, 0, 5);
+            layout.Controls.Add(thresholdList, 0, 6);
 
             var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty, WrapContents = false };
             var controlMargin = new Padding(0, 5, 9, 0);
@@ -339,12 +345,12 @@ namespace TokBaterie
                 OnSettingsChanged();
             };
             buttons.Controls.Add(removeThreshold);
-            layout.Controls.Add(buttons, 0, 6);
+            layout.Controls.Add(buttons, 0, 7);
 
             settingsStatus = LabelText(file != null && file.LoadFailed ? "Nastavení se nepodařilo načíst. Používám výchozí hodnoty." : "",
                 9.5f, Muted, false);
-            layout.Controls.Add(settingsStatus, 0, 7);
-            layout.Controls.Add(LabelText("Vlastní hranice se přidá i do přehledu. Upozornění se spustí při překročení hranice.", 9.5f, Muted, false), 0, 8);
+            layout.Controls.Add(settingsStatus, 0, 8);
+            layout.Controls.Add(LabelText("Vlastní hranice se přidá i do přehledu. Upozornění se spustí při překročení hranice.", 9.5f, Muted, false), 0, 9);
             return page;
         }
 
