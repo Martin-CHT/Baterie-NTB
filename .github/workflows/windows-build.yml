@@ -21,6 +21,20 @@ jobs:
         run: |
           $p = Start-Process -FilePath "$PWD\zdrojovy-kod\TokBaterie.exe" -ArgumentList '--self-test' -Wait -PassThru
           if ($p.ExitCode -ne 0) { if (Test-Path TokBaterie-test-error.txt) { Get-Content TokBaterie-test-error.txt }; exit $p.ExitCode }
+      - name: Smoke test UI and render previews
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force previews | Out-Null
+          foreach ($mode in @('demo','demo-charge','demo-graph','demo-settings')) {
+            $png = "$PWD\previews\$mode.png"
+            $p = Start-Process -FilePath "$PWD\zdrojovy-kod\TokBaterie.exe" -ArgumentList "--$mode", ('"{0}"' -f $png) -PassThru
+            if (-not $p.WaitForExit(30000)) { $p.Kill(); throw "UI smoke timed out: $mode" }
+            if ($p.ExitCode -ne 0 -or -not (Test-Path $png)) { throw "UI smoke failed: $mode" }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UI-previews
+          path: previews
       - name: Create portable package
         shell: pwsh
         run: |
