@@ -1,7 +1,7 @@
 name: Windows build and tests
 on:
   push:
-    branches: [main, v2-preview, v2.0.1-audit]
+    branches: [main, v2-preview, v2.0.1-audit, fix/ci-portable-package]
     paths: ['zdrojovy-kod/**', '.github/workflows/windows-build.yml']
   workflow_dispatch:
 permissions:
@@ -48,14 +48,34 @@ jobs:
         with:
           name: UI-previews
           path: previews
+          if-no-files-found: error
       - name: Create portable package
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force package | Out-Null
-          Copy-Item zdrojovy-kod\TokBaterie.exe,zdrojovy-kod\TokBaterie.exe.config,Spusteni.txt,Audit_a_zmeny.md package
-          Compress-Archive -Path package\* -DestinationPath TokBaterie_2.0.1.zip
-          Get-FileHash TokBaterie_2.0.1.zip -Algorithm SHA256 | Format-List
+          $ErrorActionPreference = 'Stop'
+          $package = Join-Path $env:RUNNER_TEMP 'TokBaterie-package'
+          $archive = Join-Path $env:RUNNER_TEMP 'TokBaterie_2.0.1.zip'
+          $verification = Join-Path $env:RUNNER_TEMP 'TokBaterie-verify'
+          $published = Join-Path $PWD 'TokBaterie_2.0.1.zip'
+          $publishedHash = if (Test-Path -LiteralPath $published) { (Get-FileHash -LiteralPath $published -Algorithm SHA256).Hash } else { $null }
+          New-Item -ItemType Directory -Path $package | Out-Null
+          $files = @('zdrojovy-kod\TokBaterie.exe', 'zdrojovy-kod\TokBaterie.exe.config', 'Spusteni.txt', 'Audit_a_zmeny.md')
+          foreach ($file in $files) { Copy-Item -LiteralPath $file -Destination $package }
+          Compress-Archive -Path (Join-Path $package '*') -DestinationPath $archive
+          Expand-Archive -LiteralPath $archive -DestinationPath $verification
+          $extracted = @(Get-ChildItem -LiteralPath $verification -File)
+          if ($extracted.Count -ne $files.Count) { throw 'Unexpected ZIP contents' }
+          foreach ($file in $files) {
+            $name = Split-Path $file -Leaf
+            $actual = Join-Path $verification $name
+            if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $actual -Algorithm SHA256).Hash) {
+              throw "Packaged file mismatch: $name"
+            }
+          }
+          if ($publishedHash -and (Get-FileHash -LiteralPath $published -Algorithm SHA256).Hash -ne $publishedHash) { throw 'Tracked ZIP was changed' }
+          Get-FileHash -LiteralPath $archive -Algorithm SHA256 | Format-List
       - uses: actions/upload-artifact@v4
         with:
           name: TokBaterie-2.0.1
-          path: TokBaterie_2.0.1.zip
+          path: ${{ runner.temp }}/TokBaterie_2.0.1.zip
+          if-no-files-found: error
