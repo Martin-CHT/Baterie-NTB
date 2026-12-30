@@ -105,8 +105,8 @@ namespace TokBaterie
                     windowsTime.Text = criticalTime.Text = perPoint.Text = Forecast.Missing;
                     power.Text = Forecast.Missing;
                     powerSource.Text = "Čekám na nové měření";
-                    tray.Update(new Sample { Percent = current.Percent }, null, false);
                     UpdateShell(null, current.Percent, false);
+                    if (history != null) history.Reset();
                 }
                 return;
             }
@@ -197,9 +197,9 @@ namespace TokBaterie
             shellWatts = watts;
             int mode = preferences.BadgeMode == 4 ? (int)((long)(DateTimeOffset.UtcNow.UtcDateTime - new DateTime(1970, 1, 1)).TotalSeconds / 5 % 4) : preferences.BadgeMode;
             shellBadge = PowerBadge.Compact(watts);
-            if (mode == 1) shellBadge = PowerBadge.Compact(trend.AverageWatts);
+            if (mode == 1) shellBadge = PowerBadge.Compact(watts.HasValue ? trend.AverageWatts : null);
             else if (mode == 2) shellBadge = percent.HasValue ? Math.Round(percent.Value).ToString("0") + "%" : "—";
-            else if (mode == 3 && current != null)
+            else if (mode == 3 && current != null && watts.HasValue)
             {
                 var runtime = Forecast.ToDischargeTarget(current, trend.AverageWatts, current.CriticalLevel ?? 0);
                 shellBadge = runtime.HasValue ? (runtime.Value.TotalMinutes < 100 ? Math.Round(runtime.Value.TotalMinutes).ToString("0") + "m" : runtime.Value.TotalHours.ToString("0.#") + "h") : "—";
@@ -431,7 +431,7 @@ namespace TokBaterie
             }
         }
 
-        void ExportGraph()
+        async void ExportGraph()
         {
             using (var dialog = new SaveFileDialog
             {
@@ -442,7 +442,8 @@ namespace TokBaterie
                 if (dialog.ShowDialog(this) != DialogResult.OK) return;
                 try
                 {
-                    int count = plot.Export(dialog.FileName);
+                    int count = await plot.ExportAsync(dialog.FileName);
+                    if (closing) return;
                     MessageBox.Show(this, "Z grafu bylo uloženo " + count + " odečtů.", "Export CSV", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
                 catch (IOException) { ExportFailed(); }

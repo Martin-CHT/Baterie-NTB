@@ -241,9 +241,10 @@ namespace TokBaterie
         {
             if (sensorBusy || demo) return;
             sensorBusy = true; sensorText = "Načítám rozšířené údaje…"; RenderHealth();
-            try { sensorText = await Task.Run(() => Diagnostics.BatteryDetails()); }
+            double? w = current == null ? null : current.Watts;
+            try { sensorText = await Task.Run(() => Diagnostics.BatteryDetails(w)); }
             catch (Exception ex) { sensorText = "Senzory nedostupné: " + ex.Message; }
-            finally { sensorBusy = false; if (!closing) RenderHealth(); }
+            finally { sensorBusy = false; if (!closing) { sensorText += Environment.NewLine + "Senzory načteny: " + DateTime.Now.ToString("HH:mm:ss"); RenderHealth(); } }
         }
         async void BatteryReport()
         {

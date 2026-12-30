@@ -6,6 +6,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace TokBaterie
@@ -28,6 +29,7 @@ namespace TokBaterie
         static readonly CultureInfo Czech = CultureInfo.GetCultureInfo("cs-CZ");
         internal static readonly int[] Ranges = { 5, 15, 30, 60, 120 };
         DateTimeOffset latest;
+        PowerPoint[] visibleCache;
         Rectangle plotArea;
         int minutes = 30;
         int? cursorX;
@@ -38,7 +40,7 @@ namespace TokBaterie
             get { return minutes; }
             set
             {
-                minutes = value;
+                minutes = value; visibleCache = null;
                 AccessibleName = "Graf výkonu baterie za posledních " + minutes + " minut";
                 ClearCursor();
                 Invalidate();
@@ -63,7 +65,7 @@ namespace TokBaterie
         {
             DateTimeOffset now = sample.At;
             if (latest != default(DateTimeOffset) && now < latest) points.Clear();
-            latest = now;
+            latest = now; visibleCache = null;
             if (watts.HasValue && (double.IsNaN(watts.Value) || double.IsInfinity(watts.Value))) watts = null;
             points.Enqueue(new PowerPoint
             {
@@ -77,7 +79,7 @@ namespace TokBaterie
         PowerPoint[] VisibleReadings()
         {
             DateTimeOffset from = latest == default(DateTimeOffset) ? latest : latest.AddMinutes(-minutes);
-            return points.Where(point => point.At >= from).ToArray();
+            return visibleCache ?? (visibleCache = points.Where(point => point.At >= from).ToArray());
         }
 
         public bool HasReadings { get { return points.Count > 0; } }
@@ -92,7 +94,17 @@ namespace TokBaterie
 
         public int Export(string path)
         {
+            return WriteCsv(path, VisibleReadings());
+        }
+
+        public Task<int> ExportAsync(string path)
+        {
             PowerPoint[] readings = VisibleReadings();
+            return Task.Run(() => WriteCsv(path, readings));
+        }
+
+        static int WriteCsv(string path, PowerPoint[] readings)
+        {
             string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
@@ -150,10 +162,16 @@ namespace TokBaterie
             var at = latest.AddMinutes(-minutes * (plotArea.Right - e.X) / (double)plotArea.Width);
             PowerPoint nearest = null;
             TimeSpan difference = TimeSpan.MaxValue;
-            foreach (PowerPoint point in points)
+            PowerPoint[] visible = VisibleReadings();
+            int left = 0, right = visible.Length;
+            while (left < right)
             {
-                if (latest - point.At > TimeSpan.FromMinutes(minutes)) continue;
-                TimeSpan distance = (point.At - at).Duration();
+                int mid = left + (right - left) / 2;
+                if (visible[mid].At < at) left = mid + 1; else right = mid;
+            }
+            for (int i = Math.Max(0, left - 1); i < Math.Min(visible.Length, left + 1); i++)
+            {
+                var point = visible[i]; TimeSpan distance = (point.At - at).Duration();
                 if (distance < difference) { nearest = point; difference = distance; }
             }
 
@@ -216,8 +234,8 @@ namespace TokBaterie
 
             using (var grid = new Pen(MonitorForm.Border))
             using (var zero = new Pen(Color.FromArgb(141, 154, 174), 1.4f))
-            using (var muted = new SolidBrush(MonitorForm.Muted))
-            using (var ink = new SolidBrush(MonitorForm.Ink))
+            using (var muted = new SolidBrush(BackColor.GetBrightness() < .4f ? Color.LightSteelBlue : MonitorForm.Muted))
+            using (var ink = new SolidBrush(ForeColor))
             {
                 graphics.DrawString("Výkon baterie  (W)", Font, ink, area.Left, 5);
                 for (double axisValue = bottom; axisValue <= top + 0.001; axisValue += step)
@@ -251,7 +269,7 @@ namespace TokBaterie
             graphics.SetClip(area);
             PowerPoint previous = null;
             var stroke = new PlotStroke(graphics);
-            foreach (PowerPoint point in visible)
+            foreach (PowerPoint point in Reduce(visible, area.Width))
             {
                 if (!point.Watts.HasValue)
                 {
@@ -288,6 +306,31 @@ namespace TokBaterie
                     graphics.DrawLine(cursor, cursorX.Value, area.Top, cursorX.Value, area.Bottom);
             }
             graphics.Restore(clip);
+        }
+
+        IEnumerable<PowerPoint> Reduce(PowerPoint[] source, int width)
+        {
+            if (source.Length <= width * 3) return source;
+            var result = new List<PowerPoint>();
+            int i = 0;
+            while (i < source.Length)
+            {
+                int start = i++, min = start, max = start;
+                var first = source[start];
+                if (!first.Watts.HasValue) { result.Add(first); continue; }
+                int pixel = (int)((latest - first.At).TotalMinutes / minutes * width);
+                while (i < source.Length && source[i].Watts.HasValue && source[i].Estimated == first.Estimated &&
+                    Math.Sign(source[i].Watts.Value) == Math.Sign(first.Watts.Value) &&
+                    (int)((latest - source[i].At).TotalMinutes / minutes * width) == pixel &&
+                    source[i].At - source[i - 1].At <= Sampling.MaximumGap(Math.Max(source[i].RefreshSeconds, source[i - 1].RefreshSeconds)))
+                {
+                    if (source[i].Watts < source[min].Watts) min = i;
+                    if (source[i].Watts > source[max].Watts) max = i;
+                    i++;
+                }
+                foreach (int index in new[] { start, min, max, i - 1 }.Distinct().OrderBy(x => x)) result.Add(source[index]);
+            }
+            return result;
         }
 
         static Color Tint(double watts)

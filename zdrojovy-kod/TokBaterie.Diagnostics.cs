@@ -55,7 +55,7 @@ namespace TokBaterie
             if (row == null || !row.TryGetValue(property, out value) || value == null) return "—";
             return Convert.ToString(value, CultureInfo.GetCultureInfo("cs-CZ")) + unit;
         }
-        public static string BatteryDetails()
+        public static string BatteryDetails(double? watts)
         {
             var text = new List<string>();
             foreach (var b in Query(@"root\CIMV2", "SELECT Name,DeviceID,DesignVoltage FROM Win32_Battery"))
@@ -64,8 +64,14 @@ namespace TokBaterie
                 text.Add("Výrobce / model: " + Value(b, "ManufactureName") + " / " + Value(b, "DeviceName"));
             foreach (var b in Query(@"root\WMI", "SELECT CycleCount FROM BatteryCycleCount"))
                 text.Add("Počet cyklů (firmware): " + Value(b, "CycleCount"));
-            foreach (var b in Query(@"root\WMI", "SELECT Voltage FROM BatteryStatus"))
+            var voltages = Query(@"root\WMI", "SELECT Voltage FROM BatteryStatus");
+            foreach (var b in voltages)
+            {
                 text.Add("Aktuální napětí: " + Value(b, "Voltage", " mV"));
+                double mv;
+                if (voltages.Count == 1 && watts.HasValue && double.TryParse(Value(b, "Voltage"), out mv) && mv > 1000 && mv < 100000)
+                    text.Add("Odhad proudu (výkon / napětí): " + (watts.Value / (mv / 1000)).ToString("+0.00;−0.00;0.00") + " A");
+            }
             foreach (var b in Query(@"root\WMI", "SELECT CurrentTemperature FROM BatteryTemperature"))
             {
                 object raw; double n;
